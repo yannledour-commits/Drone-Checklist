@@ -48,6 +48,15 @@ test('vol AirData : variantes d’unités (mètres par seconde, pieds)', () => {
   assert.equal(parseAirdata(f).maxSpeedKmh, 20);
 });
 
+test('réglages DJI Fly lus dans les messages (cas d’un vrai vol)', () => {
+  const m = 'time(millisecond),datetime(utc),latitude,longitude,height_above_takeoff(feet),speed(mph),message\n0,2026-12-08 14:25:32,44.4,4.4,0,0,"Flying over unknown terrain."\n1000,2026-12-08 14:25:33,44.4,4.4,13.1,2,"Setting new Return-To-Home altitude to 30m (98 ft). Data Recorder File Index is 76. Setting new Maximum Flight Altitude to 100m (328 ft)"\n';
+  const l = parseAirdata(m);
+  assert.equal(l.heightLimitSetM, 100);
+  assert.equal(l.rthHeightM, 30);
+  assert.equal(l.maxHeightM, 4);
+  assert.equal(l.messages.length, 1); // « Flying over… » écarté
+});
+
 test('fichier qui n’est pas un export AirData', () => {
   assert.throws(() => parseAirdata('nom,prenom\na,b\n'), /AirData/);
 });
