@@ -45,6 +45,7 @@ export const CHECKLISTS = {
       panel: 'place',
       items: [
         { id: 'prep.geoportail', label: 'Carte des restrictions Géoportail consultée', help: 'Zones interdites ou à hauteur limitée autour du lieu.', link: 'geoportail', blocking: true },
+        { id: 'prep.zone', label: 'Hauteur max de la zone vérifiée', help: 'Relevée automatiquement sur la carte officielle (DGAC / IGN) : voir l’encadré « Zone réglementaire » ci-dessus.', blocking: true },
         { id: 'prep.agglo', label: 'Hors agglomération (espace public), ZICAD et parc national', help: 'Le vol dans l’espace public en agglomération est interdit en catégorie ouverte.', blocking: true },
         { id: 'prep.sia', label: 'Pas de restriction temporaire (SIA) ce jour-là', help: 'Manifestations, déplacements officiels, feux…', link: 'sia' },
         { id: 'prep.aerodrome', label: 'Distance aux aérodromes et hélistations vérifiée' },
@@ -141,7 +142,7 @@ export const CHECKLISTS = {
         { id: 'site.sensors', label: 'Capteurs et objectif propres' },
         { id: 'site.gps', label: 'GPS verrouillé, point de départ enregistré', blocking: true },
         { id: 'site.rth', label: 'Retour auto réglé au-dessus des obstacles, perte de signal = retour', blocking: true },
-        { id: 'site.height', label: 'Limite de hauteur à 120 m (ou moins selon le relief)', blocking: true },
+        { id: 'site.height', label: 'Limite de hauteur réglée dans DJI Fly (valeur conseillée en préparation)', help: '120 m au plus, moins selon la zone et le relief.', blocking: true },
         { id: 'site.remoteid', label: 'Signalement électronique actif', when: { minMassG: 800 }, blocking: true },
       ],
     },

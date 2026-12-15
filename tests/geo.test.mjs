@@ -1,7 +1,7 @@
 // Tests des données externes (fonctions pures) : npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { geoportailUrl, hoursForDay, reliefPoints, reliefStats, sunForDay, weatherAt, windDir, windLevel } from '../js/geo.js';
+import { geoportailUrl, hoursForDay, parseZoneLimit, recommendedHeight, reliefPoints, reliefStats, sunForDay, weatherAt, windDir, windLevel, zoneSummary } from '../js/geo.js';
 import { sectionsFor } from '../js/rules.js';
 
 const forecast = {
@@ -75,4 +75,24 @@ test('étapes : chaque phase est découpée en pages distinctes', () => {
   assert.deepEqual(steps('prep'), ['place', 'weather', 'admin', 'gear', 'mission']);
   assert.deepEqual(steps('site'), ['battery', 'environment', 'drone', 'camera']);
   assert.deepEqual(steps('closing'), ['after', 'summary']);
+});
+
+test('zones officielles : lecture de la limite et hauteur conseillée (cas Lagorce)', () => {
+  assert.deepEqual(parseZoneLimit('Hauteur maximale de vol de 30 m *'), { kind: 'height', max: 30 });
+  assert.deepEqual(parseZoneLimit('Vol interdit *'), { kind: 'forbidden', max: 0 });
+  assert.equal(parseZoneLimit(null).kind, 'other');
+  // Réponse réelle de la carte DGAC/IGN au 44.41937, 4.41135 (décembre 2026).
+  const agglo = { id: 'z.42423', properties: { limite: 'Vol interdit *', remarque: "Évolution interdite en espace public en agglomération sauf conformément à l'arrêté Espace." } };
+  const h30 = { id: 'z.86218', properties: { limite: 'Hauteur maximale de vol de 30 m *', remarque: 'Altitude de référence de la plateforme : 99 m' } };
+  const h30b = { id: 'z.86225', properties: { ...h30.properties } };
+  const core = { id: 'z.88916', properties: { limite: 'Vol interdit *', remarque: 'Altitude de référence de la plateforme : 99 m' } };
+  const z = zoneSummary([agglo], [agglo, h30, h30b, core]);
+  assert.equal(z.maxHeight, 30);
+  assert.equal(z.forbiddenHere, true);
+  assert.equal(z.here.length, 1);
+  assert.equal(z.near.length, 2); // doublons retirés
+  assert.equal(z.here[0].label, 'Vol interdit');
+  assert.deepEqual(recommendedHeight({ heightLimit: 109 }, z), { value: 30, by: 'zone' });
+  assert.deepEqual(recommendedHeight({ heightLimit: 65 }, zoneSummary([], [])), { value: 65, by: 'relief' });
+  assert.deepEqual(recommendedHeight(null, null), { value: 120, by: 'none' });
 });

@@ -216,6 +216,14 @@ body[data-phase="closing"] { --phase: #a78bfa; }
 .stat.ok strong { color: var(--green); }
 .stat.warn { border-color: #6b4a10; background: var(--amber-bg); }
 .stat.warn strong { color: var(--amber); }
+.zone-box { margin: 12px 0; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card-2); }
+.zone-box p { margin: 6px 0; }
+.zone-box.warn { border-color: #6b4a10; background: var(--amber-bg); }
+.zone-box.bad { border-color: #7f1d1d; background: var(--red-bg); }
+.zone-box .big-num { font-size: 22px; font-weight: 800; color: var(--amber); }
+.zone-box.ok .big-num { color: var(--green); }
+.zone-list { margin: 0 0 6px; padding-left: 18px; font-size: 14px; }
+.zone-list li { margin: 2px 0; }
 .stat.bad { border-color: #6b2228; background: var(--red-bg); }
 .stat.bad strong { color: var(--red); }
 .hours { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }

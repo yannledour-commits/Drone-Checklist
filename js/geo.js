@@ -1,6 +1,7 @@
 // Données externes : lieu, altitude du terrain, relief, météo.
 // Sources gratuites et sans clé : Open-Meteo (météo, altitude, recherche de lieux)
-// et la Géoplateforme de l'IGN (nom du lieu à partir d'une position GPS).
+// et la Géoplateforme de l'IGN (nom du lieu à partir d'une position GPS, et carte
+// officielle des restrictions drones « Restrictions UAS catégorie ouverte », IGN/DGAC).
 // Les résultats sont gardés dans la sortie pour rester disponibles hors ligne.
 
 export const MAX_GUSTS_KMH = 38; // Mini 5 Pro : 10,7 m/s
@@ -8,6 +9,10 @@ export const MAX_GUSTS_KMH = 38; // Mini 5 Pro : 10,7 m/s
 const OM = 'https://api.open-meteo.com/v1';
 const GEO = 'https://geocoding-api.open-meteo.com/v1/search';
 const IGN_REVERSE = 'https://data.geopf.fr/geocodage/reverse';
+const IGN_WFS = 'https://data.geopf.fr/wfs/ows';
+const ZONES_LAYER = 'TRANSPORTS.DRONES.RESTRICTIONS:carte_restriction_drones_lf';
+export const ZONE_SOURCE = 'Carte officielle des restrictions drones (DGAC, diffusée par l’IGN / Géoportail)';
+export const ZONE_RADIUS = 500; // m : même rayon que le relief
 
 // ---------- Fonctions pures (testées) ----------
 
@@ -53,6 +58,61 @@ export function reliefStats(elevations, radius = 500) {
     rise: Math.round(max - takeoff),
     heightLimit: Math.max(0, 120 - Math.max(0, drop)),
   };
+}
+
+/**
+ * Lit le champ « limite » de la carte officielle :
+ * « Vol interdit * » ou « Hauteur maximale de vol de 30 m * ».
+ */
+export function parseZoneLimit(limite) {
+  const t = String(limite || '');
+  if (/vol interdit/i.test(t)) return { kind: 'forbidden', max: 0 };
+  const m = t.match(/hauteur\s+maximale[^0-9]*(\d+)\s*m/i);
+  if (m) return { kind: 'height', max: Number(m[1]) };
+  return { kind: 'other', max: null };
+}
+
+function zoneList(features) {
+  const seen = new Set();
+  const out = [];
+  for (const f of features || []) {
+    const p = f.properties || {};
+    const key = `${p.limite}|${p.remarque}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ id: f.id, label: String(p.limite || 'Zone réglementée').replace(/\s*\*\s*$/, ''), remark: p.remarque || '', ...parseZoneLimit(p.limite) });
+  }
+  return out.sort((a, b) => (a.max ?? 999) - (b.max ?? 999));
+}
+
+/**
+ * Résumé des zones : celles qui contiennent le point de décollage (here) et
+ * celles à moins de `radius` mètres (near, sans doublon avec here).
+ * maxHeight = la plus petite « hauteur maximale » rencontrée (120 m si aucune) ;
+ * les zones « vol interdit » sont signalées à part (elles visent souvent
+ * l'espace public en agglomération ou le cœur d'un aérodrome).
+ */
+export function zoneSummary(hereFeatures, nearFeatures, radius = ZONE_RADIUS) {
+  const here = zoneList(hereFeatures);
+  const ids = new Set(here.map((z) => `${z.label}|${z.remark}`));
+  const near = zoneList(nearFeatures).filter((z) => !ids.has(`${z.label}|${z.remark}`));
+  const heights = [...here, ...near].filter((z) => z.kind === 'height').map((z) => z.max);
+  return {
+    radius,
+    here,
+    near,
+    maxHeight: Math.min(120, ...heights),
+    forbiddenHere: here.some((z) => z.kind === 'forbidden'),
+    forbiddenNear: near.some((z) => z.kind === 'forbidden'),
+    source: ZONE_SOURCE,
+  };
+}
+
+/** Limite de hauteur à régler dans DJI Fly : la plus basse entre la zone et le relief. */
+export function recommendedHeight(relief, zones) {
+  const r = relief ? relief.heightLimit : 120;
+  const z = zones ? zones.maxHeight : 120;
+  return { value: Math.min(r, z), by: z < r ? 'zone' : relief && r < 120 ? 'relief' : 'none' };
 }
 
 /** Niveau de vent : ok (vert), watch (orange), bad (rouge). */
@@ -157,6 +217,21 @@ export async function fetchRelief(lat, lon) {
   const url = `${OM}/elevation?latitude=${pts.map((p) => p[0].toFixed(5)).join(',')}&longitude=${pts.map((p) => p[1].toFixed(5)).join(',')}`;
   const data = await getJson(url);
   return reliefStats(data.elevation || []);
+}
+
+function zonesUrl(filter) {
+  const q = `SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=${ZONES_LAYER}&OUTPUTFORMAT=application/json&COUNT=50&PROPERTYNAME=limite,remarque`;
+  return `${IGN_WFS}?${q}&CQL_FILTER=${encodeURIComponent(filter)}`;
+}
+
+/** Interroge la carte officielle au point (latitude puis longitude) et dans un rayon. */
+export async function fetchZones(lat, lon, radius = ZONE_RADIUS) {
+  const pt = `POINT(${Number(lat).toFixed(6)} ${Number(lon).toFixed(6)})`;
+  const [here, near] = await Promise.all([
+    getJson(zonesUrl(`INTERSECTS(geom,${pt})`)),
+    getJson(zonesUrl(`DWITHIN(geom,${pt},${radius},meters)`)),
+  ]);
+  return { ...zoneSummary(here.features, near.features, radius), lat, lon, fetchedAt: new Date().toISOString() };
 }
 
 export async function fetchForecast(lat, lon) {

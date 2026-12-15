@@ -18,7 +18,9 @@ Chaque phase a sa couleur (bleu, orange, rouge, violet) et se découpe en **éta
 
 **Liste de matériel adaptée** : on choisit voiture, vélo ou à pied (le choix est retenu). La liste ajoute alors ce qu'il faut : chargeur et câbles, prise allume-cigare 12 V, disque externe et ordinateur en voiture ; batterie externe, sac étanche, housse antichoc, eau et coupe-vent à vélo ; batterie externe, sac à dos, tapis de décollage, eau et coupe-vent à pied. Si la prévision annonce du froid (moins de 8 °C) ou de la pluie, elle ajoute batteries au chaud et gants, ou housse de pluie.
 
-**Données externes** (gratuites, sans compte) : Open-Meteo pour la recherche de lieu, l'altitude et la météo ; IGN (Géoplateforme) pour le nom de la commune à partir du GPS ; Géoportail pour la carte des restrictions. Sans réseau, tout se saisit à la main et les données déjà chargées restent disponibles hors ligne. Le relief vient d'un modèle satellite : à confirmer sur place.
+**Hauteur max de la zone** : au choix du lieu, l'app interroge la carte officielle des restrictions drones (DGAC, diffusée par l'IGN sur Géoportail) au point de décollage et dans un rayon de 500 m. Elle affiche les zones trouvées (« Vol interdit », « Hauteur maximale de vol de 30 m »…) et conseille la hauteur la plus basse entre la zone et le relief. Le point bloquant « Hauteur max de la zone vérifiée » rappelle de la contrôler, et sur site le bouton « Vérifier ici (GPS) » refait la vérification à la position réelle.
+
+**Données externes** (gratuites, sans compte) : Open-Meteo pour la recherche de lieu, l'altitude et la météo ; IGN (Géoplateforme) pour le nom de la commune à partir du GPS et pour la carte des zones ; Géoportail pour la carte des restrictions. Sans réseau, tout se saisit à la main et les données déjà chargées restent disponibles hors ligne. Le relief vient d'un modèle satellite : à confirmer sur place.
 
 Règles transverses :
 
