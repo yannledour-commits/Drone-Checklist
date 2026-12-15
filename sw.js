@@ -1,6 +1,6 @@
 // Service worker : met l'app en cache pour fonctionner sans réseau sur le terrain.
 // Changer VERSION à chaque mise à jour pour que les appareils récupèrent la nouvelle version.
-const VERSION = 'v1.9.1';
+const VERSION = 'v1.10.0';
 const CACHE = `drone-checklist-${VERSION}`;
 const ASSETS = [
   './',
