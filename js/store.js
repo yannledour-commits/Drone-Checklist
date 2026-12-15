@@ -12,7 +12,7 @@ export function defaultState() {
   return {
     schema: SCHEMA_VERSION,
     pilot: {
-      name: 'yann',
+      name: '',
       operatorNumber: '',
       trainingDate: '',
       insuranceCompany: '',

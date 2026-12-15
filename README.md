@@ -42,7 +42,13 @@ Ou n'importe quel serveur statique (`python -m http.server`). Ouvrir directement
 
 ## Installer sur l'iPhone, l'iPad ou le PC
 
-Il faut que l'app soit servie en HTTPS (par exemple GitHub Pages, gratuit). Ensuite :
+Il faut que l'app soit servie en HTTPS. Le dépôt la publie sur GitHub Pages à chaque mise à jour de `main` (workflow `.github/workflows/pages.yml`), une fois ce réglage fait une seule fois :
+
+1. GitHub Pages sur un dépôt privé demande un abonnement payant (GitHub Pro). Sinon, rendre le dépôt public (Settings > General > Danger Zone > Change visibility). Les données de vol ne sont jamais dans le dépôt : elles restent sur vos appareils.
+2. Settings > Pages > Build and deployment > Source : choisir **GitHub Actions**.
+3. Fusionner la pull request (ou relancer le workflow dans l'onglet Actions). L'adresse sera `https://yannledour-commits.github.io/Drone-Checklist/`.
+
+Ensuite :
 
 - **iPhone / iPad** : ouvrir l'adresse dans Safari, bouton Partager, « Sur l'écran d'accueil ».
 - **PC Windows** : ouvrir l'adresse dans Edge ou Chrome, icône « Installer l'application » dans la barre d'adresse.

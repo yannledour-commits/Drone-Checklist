@@ -119,7 +119,7 @@ function viewHome() {
     : '<p class="muted">Rien à signaler.</p>';
   const batteries = st.batteries.filter((b) => b.droneId === drone?.id && !b.retired);
   return `<header class="page-head home">
-      <p class="eyebrow">Bonjour ${esc(st.pilot.name || '')}</p>
+      <p class="eyebrow">Bonjour${st.pilot.name ? ` ${esc(st.pilot.name)}` : ''}</p>
       <h1>Drone Checklist</h1>
     </header>
     <div class="grid-home">
