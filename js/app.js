@@ -8,9 +8,10 @@ import {
   applyBatteryCycles, classLost, effectiveSubcat, flightDuration, fmtDuration, fmtMinutes,
   deadlines, deadlineText, isDone, makeIcs, outingSummary, phaseProgress, reminders, sectionsFor,
 } from './rules.js';
-import { exportBackup, getState, importBackup, persist, requestPersistence, resetAll, saveFile, subscribe, uid, update } from './store.js';
+import { exportBackup, getState, importBackup, persist, requestPersistence, resetAll, saveFile, subscribe, touch, uid, update } from './store.js';
 import { mapBase, mountMap, setBase } from './map.js';
 import { localDay, matchOuting, parseAirdata, sameLog } from './airdata.js';
+import { connectDropbox, disconnectDropbox, onSyncStatus, setAppKey, startAutoSync, syncInfo, syncNow } from './sync.js';
 import { ask, esc, fmtDate, fmtLongDate, fmtTime, icon, toast, today } from './ui.js';
 
 const view = document.getElementById('view');
@@ -170,7 +171,7 @@ function viewHome() {
   const st = S();
   const o = currentOuting();
   const drone = st.drones[0];
-  const rem = reminders(st);
+  const rem = reminders(st, Date.now(), syncInfo().lastSyncAt);
   let next;
   if (o) {
     const ph = o.phase;
@@ -787,6 +788,27 @@ function viewReport(o) {
     </article>`;
 }
 
+/** Carte « Synchronisation Dropbox » des réglages. */
+function syncCard() {
+  const s = syncInfo();
+  const when = s.lastSyncAt ? new Date(s.lastSyncAt).toLocaleString('fr-FR') : 'jamais';
+  return `<section class="card form" id="sync-card">
+    <h3>Synchronisation iPad · iPhone · PC (Dropbox)</h3>
+    ${s.connected ? `<p class="sync-state ok">${icon('check')} Connecté à Dropbox. Les appareils connectés se mettent à jour tout seuls.</p>
+      <p class="muted small">Dernier échange : ${esc(when)}${s.busy ? ' · synchronisation en cours…' : ''}</p>
+      ${s.error ? `<p class="warn-line">${icon('alert')} ${esc(s.error)}</p>` : ''}
+      <div class="row gap wrap">
+        <button class="btn primary" data-action="sync-now">${s.busy ? 'Synchronisation…' : 'Synchroniser maintenant'}</button>
+        <button class="btn ghost" data-action="sync-disconnect">Déconnecter cet appareil</button>
+      </div>`
+    : `<p class="muted">Connectez Dropbox sur chaque appareil : vos sorties, votre flotte et vos réglages seront les mêmes partout, et se mettent à jour à l’ouverture et après chaque modification.</p>
+      <label class="field"><span>Clé de l’app Dropbox (App key)</span><input id="sync-key" value="${esc(s.appKey)}" placeholder="ex. abcd1234efgh567" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      ${s.error ? `<p class="warn-line">${icon('alert')} ${esc(s.error)}</p>` : ''}
+      <button class="btn primary" data-action="sync-connect">Connecter Dropbox</button>
+      <p class="muted small">Les données vont dans Dropbox › Applications › (nom de l’app). Le jeton d’accès reste sur cet appareil.</p>`}
+  </section>`;
+}
+
 function viewSettings() {
   const st = S();
   const p = st.pilot;
@@ -813,6 +835,8 @@ function viewSettings() {
       <p class="muted small">${icon('folder')} L’app ne copie pas vos documents officiels : elle indique seulement où les trouver.</p>
       <p class="muted small"><a href="${LINKS.alphatango}" target="_blank" rel="noopener">AlphaTango</a> · <a href="${LINKS.fox}" target="_blank" rel="noopener">Formation Fox AlphaTango</a> · <a href="${LINKS.ministere}" target="_blank" rel="noopener">Règles de la catégorie ouverte</a></p>
     </section>
+
+    ${syncCard()}
 
     <section class="card form">
       <h3>Sauvegarde vers Dropbox</h3>
@@ -1092,6 +1116,21 @@ const actions = {
   transport(el) {
     const o = currentRouteOuting();
     update((st) => { o.transport = el.dataset.value; st.settings.defaultTransport = el.dataset.value; });
+  },
+  async 'sync-connect'() {
+    const key = view.querySelector('#sync-key');
+    if (key) setAppKey(key.value);
+    try { await connectDropbox(); } catch (e) { toast(e.message, 'warn'); }
+  },
+  async 'sync-now'() {
+    try {
+      const r = await syncNow({ quiet: false });
+      toast(r && r.changed ? 'Synchronisé : données mises à jour' : 'Synchronisé', 'ok');
+    } catch (e) { toast(e.message, 'warn'); }
+  },
+  async 'sync-disconnect'() {
+    const ok = await ask({ title: 'Déconnecter Dropbox ?', text: 'Cet appareil ne se synchronisera plus. Les données restent sur l’appareil et dans Dropbox.', ok: 'Déconnecter', danger: true });
+    if (ok) disconnectDropbox();
   },
   async 'force-update'() {
     try {
@@ -1396,7 +1435,7 @@ document.addEventListener('change', async (e) => {
   };
   if (quiet && !['weather', 'drone'].includes(scope)) {
     apply(getState());
-    persist();
+    touch();
   } else {
     update(apply);
   }
@@ -1494,7 +1533,9 @@ async function importAirdata(files, forcedOutingId) {
 }
 
 subscribe(rerender);
+onSyncStatus(() => { if (location.hash.startsWith('#/reglages')) rerender(); });
 window.addEventListener('hashchange', route);
+startAutoSync();
 route();
 requestPersistence();
 

@@ -64,9 +64,31 @@ export function getState() {
   return state;
 }
 
+const changeHooks = new Set();
+/** Prévenu à chaque modification faite par l'utilisateur (pour la synchronisation). */
+export function onLocalChange(fn) {
+  changeHooks.add(fn);
+}
+
 /** Applique une modification et enregistre. `fn` reçoit l'état et peut le muter. */
 export function update(fn) {
   fn(state);
+  state.modifiedAt = new Date().toISOString();
+  persist();
+  listeners.forEach((l) => l(state));
+  changeHooks.forEach((h) => h());
+}
+
+/** Modification enregistrée sans réafficher (saisie dans un champ). */
+export function touch() {
+  state.modifiedAt = new Date().toISOString();
+  persist();
+  changeHooks.forEach((h) => h());
+}
+
+/** Remplace l'état par celui venu de la synchronisation (sans la redéclencher). */
+export function replaceState(next) {
+  state = migrate({ ...defaultState(), ...next });
   persist();
   listeners.forEach((l) => l(state));
 }

@@ -1,6 +1,6 @@
 // Service worker : met l'app en cache pour fonctionner sans réseau sur le terrain.
 // Changer VERSION à chaque mise à jour pour que les appareils récupèrent la nouvelle version.
-const VERSION = 'v1.8.3';
+const VERSION = 'v1.9.0';
 const CACHE = `drone-checklist-${VERSION}`;
 const ASSETS = [
   './',
@@ -15,6 +15,7 @@ const ASSETS = [
   './js/geo.js',
   './js/map.js',
   './js/airdata.js',
+  './js/sync.js',
   './vendor/leaflet/leaflet.js',
   './vendor/leaflet/leaflet.css',
   './vendor/leaflet/images/marker-icon.png',

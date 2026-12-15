@@ -40,7 +40,17 @@ DJI ne donne pas d'accès public aux données de la radiocommande. AirData récu
 
 Chaque vol est rattaché à la sortie du même jour, la plus proche du décollage. Sinon, une sortie « Vol importé » est créée dans le carnet. L'app reprend la durée, la hauteur max (comparée à la limite conseillée de la sortie), la distance, la vitesse, la batterie, les photos et la vidéo, la trace et les messages. Les fichiers sont lus sur l'appareil, rien n'est envoyé.
 
-## Sauvegarde (Dropbox)
+## Synchronisation entre appareils (Dropbox)
+
+Dans **Réglages > Synchronisation**, connectez Dropbox sur chaque appareil (iPad, iPhone, PC). Ensuite, les sorties, la flotte, le profil et les réglages restent identiques partout : l'app échange avec Dropbox à l'ouverture, au retour sur l'app, au retour du réseau, et quelques secondes après chaque modification.
+
+- La connexion se fait directement depuis le navigateur (OAuth PKCE), sans serveur ni secret. L'app n'accède qu'à son propre dossier : Dropbox › Applications › (nom de l'app Dropbox), fichier `drone-checklist.json`.
+- Fusion élément par élément (sortie, drone, batterie…) : si un seul appareil a modifié un élément, sa version gagne. Si les deux l'ont modifié, c'est la plus récente. Une suppression faite d'un côté est reportée.
+- Le jeton d'accès reste sur l'appareil et n'apparaît jamais dans les sauvegardes. Hors ligne, l'app fonctionne normalement et rattrape au retour du réseau.
+
+Une seule fois, il faut créer une « app » Dropbox sur https://www.dropbox.com/developers/apps : Scoped access, App folder, permissions `files.content.read` et `files.content.write`, et l'adresse de l'app en Redirect URI. Puis saisir son **App key** (pas l'App secret) dans les réglages, ou la mettre dans `DROPBOX_APP_KEY` (`js/sync.js`).
+
+## Sauvegarde par fichier
 
 Les données restent sur l'appareil (stockage du navigateur). Dans **Réglages > Sauvegarde** :
 
@@ -48,7 +58,7 @@ Les données restent sur l'appareil (stockage du navigateur). Dans **Réglages >
 - **Importer** une sauvegarde complète remplace les données de l'appareil, pour passer du PC à l'iPhone par exemple.
 - **Importer** un fichier de profil (`"kind": "profil"`) met seulement à jour le profil pilote (numéros, dates de validité) sans toucher aux sorties ni à la flotte. Ce fichier personnel reste dans Dropbox, jamais dans ce dépôt public.
 
-Pas de synchronisation automatique dans cette version. Les justificatifs officiels ne sont jamais copiés dans l'app : le profil indique seulement le dossier Dropbox où ils se trouvent.
+Les justificatifs officiels ne sont jamais copiés dans l'app : le profil indique seulement le dossier Dropbox où ils se trouvent.
 
 ## Essayer en local
 
@@ -83,6 +93,7 @@ js/checklists.js        contenu des checklists par défaut (items, bloquants, co
 js/rules.js             logique pure : conditions, progression, rappels, bilan (testée)
 js/geo.js               lieu, relief, météo : appels Open-Meteo et IGN, calculs testés
 js/airdata.js           lecture des CSV AirData et rattachement aux sorties (testé)
+js/sync.js              synchronisation Dropbox (connexion PKCE, fusion testée)
 js/map.js               carte du point de décollage (Leaflet, fonds IGN, calque des zones drones)
 js/store.js             stockage local, export et import de sauvegarde
 js/ui.js                icônes, dialogues, formats de date
