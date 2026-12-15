@@ -1,7 +1,7 @@
 // Drone Checklist : routeur, écrans et actions.
 import { CHECKLISTS, EVENT_TYPES, FLIGHT_REMINDERS, LINKS, PHASES, TRANSPORTS } from './checklists.js';
 import {
-  MAX_GUSTS_KMH, fetchForecast, fetchNow, fetchRelief, geoportailUrl, gpsPosition, hoursForDay, reverseName,
+  MAX_GUSTS_KMH, ZONE_SOURCE, fetchForecast, fetchZones, recommendedHeight, fetchNow, fetchRelief, geoportailUrl, gpsPosition, hoursForDay, reverseName,
   searchPlaces, weatherAt, windLevel,
 } from './geo.js';
 import {
@@ -294,6 +294,20 @@ function stat(label, value, cls = '') {
   return `<div class="stat ${cls}"><span>${esc(label)}</span><strong>${value}</strong></div>`;
 }
 
+/** Encadré « Zone réglementaire » : ce que dit la carte officielle au point et autour. */
+function zoneBlock(z, relief, compact = false) {
+  if (!z) return '';
+  const rec = recommendedHeight(relief, z);
+  const zoneTxt = (zz) => `<li><strong>${esc(zz.label)}</strong>${zz.remark ? ` <span class="muted">· ${esc(zz.remark)}</span>` : ''}</li>`;
+  return `<div class="zone-box ${z.forbiddenHere ? 'bad' : rec.value < 120 ? 'warn' : 'ok'}">
+    <div class="row between wrap gap"><strong>Zone réglementaire</strong><span class="big-num">${rec.value} m <span class="small">max</span></span></div>
+    ${z.here.length ? `<p class="small">Au point de décollage :</p><ul class="zone-list">${z.here.map(zoneTxt).join('')}</ul>` : '<p class="small">Au point de décollage : aucune restriction sur la carte (120 m).</p>'}
+    ${!compact && z.near.length ? `<p class="small">À moins de ${z.radius} m :</p><ul class="zone-list">${z.near.map(zoneTxt).join('')}</ul>` : ''}
+    ${z.forbiddenHere ? `<p class="warn-line">${icon('alert')} Le point est dans une zone « vol interdit ». Si elle vise l’espace public en agglomération, le vol reste possible sur un terrain privé, avec l’accord du propriétaire, sans survoler l’espace public.</p>` : ''}
+    <p class="muted small">Hauteur conseillée = la plus basse entre la zone (${z.maxHeight} m) et le relief (${relief ? `${relief.heightLimit} m` : 'non calculé'}). Source : ${esc(z.source || ZONE_SOURCE)}, relevée le ${esc(fmtDate(z.fetchedAt.slice(0, 10)))} à ${esc(fmtTime(z.fetchedAt))}.</p>
+  </div>`;
+}
+
 function panelPlace(o) {
   const loc = o.location;
   const r = o.relief;
@@ -313,9 +327,11 @@ function panelPlace(o) {
         ${stat('Altitude du sol', r ? `${r.takeoff}\u00a0m` : loc.elevation != null ? `${Math.round(loc.elevation)}\u00a0m` : '—')}
         ${r ? stat(`Relief à ${r.radius}\u00a0m`, `${r.min}–${r.max}\u00a0m`) : ''}
         ${r ? stat('Terrain plus bas de', `${Math.max(0, r.drop)}\u00a0m`, r.drop > 20 ? 'warn' : '') : ''}
-        ${r ? stat('Limite de hauteur conseillée', `${r.heightLimit}\u00a0m`, r.heightLimit < 120 ? 'warn' : 'ok') : ''}
+        ${r || o.zones ? stat('Limite de hauteur conseillée', `${recommendedHeight(r, o.zones).value}\u00a0m`, recommendedHeight(r, o.zones).value < 120 ? 'warn' : 'ok') : ''}
       </div>
-      ${r ? `<p class="muted small">Les 120\u00a0m se mesurent depuis le sol sous le drone. Si vous décollez d’ici et survolez le point le plus bas (${Math.max(0, r.drop)}\u00a0m plus bas), réglez la limite de hauteur de DJI Fly à ${r.heightLimit}\u00a0m. Relief estimé par satellite, à confirmer sur place.</p>` : busy === 'place' ? '<p class="muted">Calcul du relief…</p>' : ''}
+      ${zoneBlock(o.zones, r)}
+      ${!o.zones && busy !== 'place' ? `<p class="warn-line">${icon('alert')} Zone réglementaire non vérifiée (pas de réseau ?). <button class="btn ghost small" data-action="zones-refresh">Réessayer</button></p>` : ''}
+      ${r ? `<p class="muted small">Les 120\u00a0m se mesurent depuis le sol sous le drone. Si vous décollez d’ici et survolez le point le plus bas (${Math.max(0, r.drop)}\u00a0m plus bas), le relief seul impose ${r.heightLimit}\u00a0m. Relief estimé par satellite, à confirmer sur place.</p>` : busy === 'place' ? '<p class="muted">Calcul du relief…</p>' : ''}
       <div class="row gap wrap">
         <a class="btn ghost" href="${esc(geoportailUrl(loc.lat, loc.lon))}" target="_blank" rel="noopener">${icon('link')} Restrictions drones (Géoportail)</a>
         <a class="btn ghost" href="https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lon}" target="_blank" rel="noopener">${icon('link')} Itinéraire</a>
@@ -424,7 +440,13 @@ function panelNow(o) {
     <p class="muted small">Relevé à ${esc(fmtTime(n.at))} (modèle Open-Meteo).${w.sunset ? ` Coucher du soleil ${esc(w.sunset)}.` : ''}</p>
     ${windLevel(n.gusts) === 'bad' ? `<p class="warn-line">${icon('alert')} Rafales trop fortes pour le Mini 5 Pro : reportez le vol.</p>` : ''}`
     : `<p class="muted small">Utilise votre position GPS, ou le lieu choisi en préparation.${w.sunset ? ` Coucher du soleil ${esc(w.sunset)}.` : ''}</p>`}
-    ${o.relief ? `<p class="muted small">Limite de hauteur conseillée d’après le relief : ${o.relief.heightLimit}\u00a0m.</p>` : ''}
+  </div>
+  <div class="card panel">
+    <div class="row gap wrap between">
+      <strong>Zone à l’endroit exact du décollage</strong>
+      <button class="btn primary" data-action="zone-here">${busy === 'zone' ? 'Vérification…' : 'Vérifier ici (GPS)'}</button>
+    </div>
+    ${o.siteZones ? zoneBlock(o.siteZones, o.relief) : o.zones ? `<p class="muted small">En préparation : ${recommendedHeight(o.relief, o.zones).value}\u00a0m max au lieu choisi. Vérifiez à votre position réelle.</p>` : '<p class="muted small">Interroge la carte officielle des restrictions à votre position.</p>'}
   </div>`;
 }
 
@@ -462,14 +484,16 @@ async function loadPlaceData(o) {
   const loc = o.location;
   busy = 'place';
   rerender();
-  const [relief, forecast] = await Promise.allSettled([fetchRelief(loc.lat, loc.lon), fetchForecast(loc.lat, loc.lon)]);
+  const [relief, forecast, zones] = await Promise.allSettled([fetchRelief(loc.lat, loc.lon), fetchForecast(loc.lat, loc.lon), fetchZones(loc.lat, loc.lon)]);
   busy = '';
   update(() => {
     if (relief.status === 'fulfilled' && relief.value) o.relief = relief.value;
+    o.zones = zones.status === 'fulfilled' ? zones.value : null;
     if (forecast.status === 'fulfilled') { o.forecast = forecast.value; applyForecast(o); }
   });
   if (relief.status === 'rejected' && forecast.status === 'rejected') toast('Pas de réseau : relief et météo non récupérés', 'warn');
-  else toast('Altitude, relief et météo récupérés', 'ok');
+  else if (zones.status === 'rejected') toast('Zone réglementaire non récupérée : vérifiez sur Géoportail', 'warn');
+  else toast('Zone, relief et météo récupérés', 'ok');
 }
 
 function shotList(o, editable) {
@@ -916,6 +940,23 @@ const actions = {
   transport(el) {
     const o = currentRouteOuting();
     update((st) => { o.transport = el.dataset.value; st.settings.defaultTransport = el.dataset.value; });
+  },
+  async 'zones-refresh'() {
+    const o = currentRouteOuting();
+    if (o && o.location) loadPlaceData(o);
+  },
+  async 'zone-here'() {
+    const o = currentRouteOuting();
+    busy = 'zone'; rerender();
+    try {
+      const pos = await gpsPosition();
+      const z = await fetchZones(pos.lat, pos.lon);
+      busy = '';
+      update(() => { o.siteZones = z; });
+    } catch (e) {
+      busy = ''; rerender();
+      toast(e.message.startsWith('Accès') || e.message.startsWith('Position') || e.message.startsWith('GPS') ? e.message : 'Pas de réseau : zone non vérifiée, voir Géoportail', 'warn');
+    }
   },
   async 'now-refresh'() {
     const o = currentRouteOuting();
