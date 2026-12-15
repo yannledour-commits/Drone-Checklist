@@ -49,10 +49,10 @@ export function sectionsFor(phase, drone, outing, customItems = []) {
   return sections.filter((s) => s.items.length || s.panel);
 }
 
-/** Un item est réglé s'il est coché ou justifié (non applicable avec motif). */
+/** Un item est réglé s'il est coché ou marqué non applicable (motif exigé seulement pour les points bloquants). */
 export function isDone(outing, itemId) {
   const c = outing && outing.checks && outing.checks[itemId];
-  return Boolean(c && (c.checked || (c.na && c.reason)));
+  return Boolean(c && (c.checked || c.na));
 }
 
 /** Progression d'une phase. */

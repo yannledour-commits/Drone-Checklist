@@ -564,3 +564,8 @@ table.rep td:last-child { text-align: right; color: var(--muted); padding-left: 
 .pin.set span { background: #ff7a3d; }
 .pin.pending span { background: #60a5fa; }
 .leaflet-container { font: inherit; }
+
+/* Familles de tuiles (ex. matériel) */
+.tile-group { margin: 6px 0 18px; }
+.group-title { display: flex; justify-content: space-between; align-items: center; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 15px; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
+.tile-group.all-done .group-title span:first-child { color: var(--green); }
