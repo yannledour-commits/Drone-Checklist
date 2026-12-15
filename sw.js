@@ -1,6 +1,6 @@
 // Service worker : met l'app en cache pour fonctionner sans réseau sur le terrain.
 // Changer VERSION à chaque mise à jour pour que les appareils récupèrent la nouvelle version.
-const VERSION = 'v1.6.0';
+const VERSION = 'v1.6.1';
 const CACHE = `drone-checklist-${VERSION}`;
 const ASSETS = [
   './',
@@ -26,7 +26,10 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // Chaque fichier est mis en cache séparément : un fichier manquant ne bloque plus la mise à jour.
+  e.waitUntil(caches.open(CACHE)
+    .then((c) => Promise.allSettled(ASSETS.map((a) => c.add(new Request(a, { cache: 'reload' })))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

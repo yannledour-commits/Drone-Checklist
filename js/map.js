@@ -22,8 +22,8 @@ function loadLeaflet() {
     document.head.appendChild(css);
     const s = document.createElement('script');
     s.src = './vendor/leaflet/leaflet.js';
-    s.onload = () => resolve(window.L);
-    s.onerror = () => { loading = null; reject(new Error('Carte indisponible hors ligne')); };
+    s.onload = () => (window.L ? resolve(window.L) : reject(new Error('module de carte invalide')));
+    s.onerror = () => { loading = null; reject(new Error(navigator.onLine ? 'le module de carte (vendor/leaflet) n’a pas pu être chargé' : 'pas de réseau')); };
     document.head.appendChild(s);
   });
   return loading;
