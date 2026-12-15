@@ -51,7 +51,7 @@ function stepLabels(o) {
 // Gris = à faire, vert = fait, hachuré = non applicable (avec motif).
 function itemTile(o, it) {
   const c = (o.checks && o.checks[it.id]) || {};
-  const na = Boolean(c.na && c.reason);
+  const na = Boolean(c.na);
   const state = c.checked ? 'done' : na ? 'na' : 'todo';
   const stateLabel = { done: 'Fait', na: 'Non applicable', todo: 'À faire' }[state];
   return `<div class="tile ${state}${it.blocking ? ' blocking' : ''}${it.link ? ' has-link' : ''}">
@@ -62,14 +62,34 @@ function itemTile(o, it) {
         ${it.blocking && state === 'todo' ? '<span class="tag block">Bloquant</span>' : ''}
       </span>
       <span class="tile-label">${esc(it.label)}</span>
-      ${na ? `<span class="tile-help">${esc(c.reason)}</span>` : it.help && state === 'todo' ? `<span class="tile-help">${esc(it.help)}</span>` : ''}
+      ${na ? `<span class="tile-help">${esc(c.reason || 'Non emporté / sans objet')}</span>` : it.help && state === 'todo' ? `<span class="tile-help">${esc(it.help)}</span>` : ''}
       ${c.checked && c.at ? `<span class="tile-help">${esc(fmtTime(c.at))}</span>` : ''}
     </button>
     <div class="tile-tools">
       ${it.link ? `<a class="mini" href="${esc(LINKS[it.link])}" target="_blank" rel="noopener" aria-label="Ouvrir le lien">${icon('link')}</a>` : ''}
-      ${state === 'todo' ? `<button class="mini" data-action="na" data-item="${esc(it.id)}" aria-label="Non applicable">N/A</button>` : ''}
+      ${state === 'todo' ? `<button class="mini" data-action="na" data-item="${esc(it.id)}" ${it.blocking ? 'data-blocking="1"' : ''} aria-label="Non applicable">N/A</button>` : ''}
     </div>
   </div>`;
+}
+
+/** Tuiles rangées par famille (champ `group`), dans l'ordre d'apparition. */
+function groupedTiles(o, items) {
+  if (!items.some((it) => it.group)) return `<div class="tiles">${items.map((it) => itemTile(o, it)).join('')}</div>`;
+  const groups = [];
+  for (const it of items) {
+    const name = it.group || 'Autres';
+    let g = groups.find((x) => x.name === name);
+    if (!g) { g = { name, items: [] }; groups.push(g); }
+    g.items.push(it);
+  }
+  return groups.map((g) => {
+    const done = g.items.filter((it) => isDone(o, it.id)).length;
+    const all = done === g.items.length;
+    return `<section class="tile-group${all ? ' all-done' : ''}">
+      <h3 class="group-title"><span>${esc(g.name)}</span><span class="sec-count ${all ? 'ok' : ''}">${all ? icon('check') : ''}${done}/${g.items.length}</span></h3>
+      <div class="tiles">${g.items.map((it) => itemTile(o, it)).join('')}</div>
+    </section>`;
+  }).join('');
 }
 
 function sectionTiles(o, s, extra = '') {
@@ -253,7 +273,7 @@ function viewPhase(o, phase, stepId) {
   }
   const panel = current.panel ? (PANELS[current.panel] || (() => ''))(o, phase) : '';
   const st = stepState(o, phase, current);
-  const tiles = current.items.length ? `<div class="tiles">${current.items.map((it) => itemTile(o, it)).join('')}</div>` : '';
+  const tiles = current.items.length ? groupedTiles(o, current.items) : '';
   return `${phaseHeader(o, phase, steps, current)}
     <section class="step-page" data-step="${esc(current.id)}">
       <div class="step-title"><span class="muted">Étape ${i + 1} sur ${steps.length}</span><h2>${esc(current.title)}</h2>
@@ -693,7 +713,7 @@ function viewReport(o) {
     const items = sectionsFor(phase, drone, o, st.customItems).flatMap((s) => s.items);
     const rows = items.map((it) => {
       const c = (o.checks && o.checks[it.id]) || {};
-      const status = c.checked ? `✓ ${fmtTime(c.at)}` : c.na && c.reason ? `N/A : ${c.reason}` : '—';
+      const status = c.checked ? `✓ ${fmtTime(c.at)}` : c.na ? `N/A${c.reason ? ` : ${c.reason}` : ''}` : '—';
       return `<tr><td>${esc(it.label)}${it.blocking ? ' <em>(bloquant)</em>' : ''}</td><td>${esc(status)}</td></tr>`;
     }).join('');
     return `<h3>${esc(PHASES.find((p) => p.id === phase).label)}</h3><table class="rep">${rows}</table>`;
@@ -1078,14 +1098,20 @@ const actions = {
     update(() => {
       o.checks = o.checks || {};
       const c = o.checks[id] || {};
-      if (c.checked || (c.na && c.reason)) delete o.checks[id];
+      if (c.checked || c.na) delete o.checks[id];
       else o.checks[id] = { checked: true, at: new Date().toISOString() };
     });
   },
   async na(el) {
     const o = currentRouteOuting();
     const id = el.dataset.item;
-    const res = await ask({ title: 'Non applicable', text: 'Indiquez pourquoi ce point ne s’applique pas. Le motif figurera dans le compte rendu.', fields: [{ name: 'reason', label: 'Motif', type: 'textarea', placeholder: 'Ex. : terrain public, pas de propriétaire à prévenir' }] });
+    // Point ordinaire : N/A en un geste, sans motif. Point bloquant (réglementaire) : motif demandé.
+    if (!el.dataset.blocking) {
+      if (navigator.vibrate) navigator.vibrate(15);
+      update(() => { o.checks = o.checks || {}; o.checks[id] = { na: true, reason: '', at: new Date().toISOString() }; });
+      return;
+    }
+    const res = await ask({ title: 'Point bloquant non applicable', text: 'Ce point est réglementaire : indiquez pourquoi il ne s’applique pas. Le motif figurera dans le compte rendu.', fields: [{ name: 'reason', label: 'Motif', type: 'textarea', placeholder: 'Ex. : terrain public, pas de propriétaire à prévenir' }] });
     if (!res || !res.reason) return;
     update(() => {
       o.checks = o.checks || {};

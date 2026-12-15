@@ -38,7 +38,7 @@ test('un item est réglé s’il est coché ou justifié', () => {
   const o = outing({ checks: { a: { checked: true }, b: { na: true, reason: 'terrain public' }, c: { na: true, reason: '' } } });
   assert.equal(isDone(o, 'a'), true);
   assert.equal(isDone(o, 'b'), true);
-  assert.equal(isDone(o, 'c'), false);
+  assert.equal(isDone(o, 'c'), true); // N/A sans motif (point non bloquant)
   assert.equal(isDone(o, 'z'), false);
 });
 
