@@ -1,7 +1,7 @@
 // Drone Checklist : routeur, écrans et actions.
 import { CHECKLISTS, EVENT_TYPES, FLIGHT_REMINDERS, LINKS, PHASES, TRANSPORTS } from './checklists.js';
 import {
-  MAX_GUSTS_KMH, ZONE_SOURCE, fetchForecast, fetchZones, recommendedHeight, fetchNow, fetchRelief, geoportailUrl, gpsPosition, hoursForDay, reverseName,
+  MAX_GUSTS_KMH, ZONE_SOURCE, distanceM, fetchForecast, fetchZones, recommendedHeight, fetchNow, fetchRelief, geoportailUrl, gpsPosition, hoursForDay, reverseName,
   searchPlaces, weatherAt, windLevel,
 } from './geo.js';
 import {
@@ -9,6 +9,7 @@ import {
   deadlines, deadlineText, isDone, makeIcs, outingSummary, phaseProgress, reminders, sectionsFor,
 } from './rules.js';
 import { exportBackup, getState, importBackup, persist, requestPersistence, resetAll, saveFile, subscribe, uid, update } from './store.js';
+import { mapBase, mountMap, setBase } from './map.js';
 import { ask, esc, fmtDate, fmtLongDate, fmtTime, icon, toast, today } from './ui.js';
 
 const view = document.getElementById('view');
@@ -289,6 +290,8 @@ function stepFooter(o, phase, steps, i) {
 
 let appVersion = '';
 let placeResults = null;
+let placeQuery = null; // texte tapé dans la recherche de lieu
+let pendingPoint = null; // point touché sur la carte, pas encore validé
 let busy = '';
 
 function stat(label, value, cls = '') {
@@ -314,14 +317,30 @@ function panelPlace(o) {
   const r = o.relief;
   const results = placeResults ? (placeResults.length
     ? `<div class="results">${placeResults.map((p, k) => `<button class="result" data-action="pick-place" data-idx="${k}"><strong>${esc(p.name)}</strong><span class="muted small">${esc(p.detail)}${p.elevation != null ? ` · ${Math.round(p.elevation)} m` : ''}</span></button>`).join('')}</div>`
-    : `<p class="muted">Aucun lieu trouvé pour « ${esc(o.place || '')} ». Tapez le nom de la commune${loc ? ', ou gardez le lieu ci-dessous' : ''}.</p>`) : '';
+    : `<p class="muted">Aucun résultat pour « ${esc(placeQuery || '')} ». Essayez une adresse, un monument ou une commune, ou touchez la carte.</p>`) : '';
+  const pend = pendingPoint && pendingPoint.id === o.id ? pendingPoint : null;
+  const mapBlock = `<div class="map-wrap">
+      <div class="row between wrap gap">
+        <div class="seg" role="group" aria-label="Fond de carte">
+          <button class="seg-btn ${mapBase() === 'photo' ? 'on' : ''}" data-action="map-base" data-value="photo">Photo aérienne</button>
+          <button class="seg-btn ${mapBase() === 'plan' ? 'on' : ''}" data-action="map-base" data-value="plan">Plan</button>
+        </div>
+        <span class="muted small">Touchez la carte pour placer le décollage. En couleur : zones drones réglementées.</span>
+      </div>
+      <div id="map-slot" class="map-slot"></div>
+      ${pend ? `<div class="pending-bar">
+        <span><strong>Nouveau point</strong> <span class="muted small">${pend.lat.toFixed(5)}, ${pend.lon.toFixed(5)}${loc ? ` · à ${distanceM(loc, pend)}\u00a0m du point actuel` : ''}</span></span>
+        <span class="row gap"><button class="btn ghost" data-action="map-cancel">Annuler</button><button class="btn primary" data-action="map-confirm">Décoller ici</button></span>
+      </div>` : ''}
+    </div>`;
   return `<div class="card panel">
     <form class="search-row" data-form="place-search">
-      <input id="place-q" type="search" placeholder="Commune, site, lieu-dit…" value="${esc(o.place || '')}" aria-label="Rechercher un lieu">
+      <input id="place-q" type="search" placeholder="Adresse, monument, lieu-dit, commune…" value="${esc(placeQuery ?? (loc ? '' : o.place || ''))}" aria-label="Rechercher un lieu">
       <button class="btn primary" type="submit">${busy === 'search' ? 'Recherche…' : 'Chercher'}</button>
       <button class="btn ghost" type="button" data-action="place-gps">${busy === 'gps' ? 'Position…' : 'Ma position'}</button>
     </form>
     ${results}
+    ${mapBlock}
     ${loc ? `<div class="loc">
       <p><strong>${esc(loc.name)}</strong>${loc.detail ? ` <span class="muted">· ${esc(loc.detail)}</span>` : ''}<br><span class="muted small">${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}</span></p>
       <div class="stats-grid">
@@ -338,8 +357,36 @@ function panelPlace(o) {
         <a class="btn ghost" href="${esc(geoportailUrl(loc.lat, loc.lon))}" target="_blank" rel="noopener">${icon('link')} Restrictions drones (Géoportail)</a>
         <a class="btn ghost" href="https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lon}" target="_blank" rel="noopener">${icon('link')} Itinéraire</a>
       </div>
-    </div>` : '<p class="muted small">Choisissez le lieu pour obtenir automatiquement l’altitude, le relief, la météo et la carte des restrictions centrée.</p>'}
+    </div>` : '<p class="muted small">Cherchez une adresse ou un site, touchez la carte, ou prenez votre position : l’altitude, le relief, la zone réglementaire et la météo du point sont relevés automatiquement.</p>'}
   </div>`;
+}
+
+/** Monte la carte du point de décollage après chaque affichage de l'étape Lieu. */
+function attachMap() {
+  const slot = view.querySelector('#map-slot');
+  const o = currentRouteOuting();
+  if (!slot || !o) return;
+  const pend = pendingPoint && pendingPoint.id === o.id ? pendingPoint : null;
+  mountMap(slot, {
+    point: o.location ? { lat: o.location.lat, lon: o.location.lon } : null,
+    pending: pend,
+    onPick: (lat, lon) => { pendingPoint = { id: o.id, lat, lon }; rerender(); },
+  }).catch(() => { slot.innerHTML = '<p class="muted small">Carte indisponible sans réseau. La recherche et le GPS restent possibles.</p>'; });
+}
+
+/** Fixe le point de décollage, puis relève relief, zone et météo. */
+function setTakeoff(o, loc) {
+  pendingPoint = null;
+  placeResults = null;
+  busy = 'place';
+  update(() => {
+    o.location = loc;
+    o.zones = null;
+    o.relief = null;
+    o.siteZones = null;
+    if (!o.place) o.place = loc.name;
+  });
+  loadPlaceData(o);
 }
 
 function panelWeather(o) {
@@ -448,6 +495,7 @@ function panelNow(o) {
       <strong>Zone à l’endroit exact du décollage</strong>
       <button class="btn primary" data-action="zone-here">${busy === 'zone' ? 'Vérification…' : 'Vérifier ici (GPS)'}</button>
     </div>
+    ${o.siteZones && o.location ? `<p class="small">${distanceM(o.location, o.siteZones) <= 50 ? `${icon('check')} Vous êtes au point prévu (à ${distanceM(o.location, o.siteZones)}\u00a0m).` : `${icon('alert')} Vous êtes à ${distanceM(o.location, o.siteZones)}\u00a0m du point prévu en préparation : la zone ci-dessous est celle de votre position réelle.`}</p>` : ''}
     ${o.siteZones ? zoneBlock(o.siteZones, o.relief) : o.zones ? `<p class="muted small">En préparation : ${recommendedHeight(o.relief, o.zones).value}\u00a0m max au lieu choisi. Vérifiez à votre position réelle.</p>` : '<p class="muted small">Interroge la carte officielle des restrictions à votre position.</p>'}
   </div>`;
 }
@@ -815,6 +863,7 @@ function route() {
   setupChrono();
   autoSearchPlace();
   autoZones();
+  attachMap();
 }
 
 // Sorties créées avant le relevé des zones : on interroge la carte officielle toute seule.
@@ -921,8 +970,7 @@ const actions = {
       const name = (await reverseName(pos.lat, pos.lon)) || 'Ma position';
       busy = '';
       placeResults = null;
-      update(() => { o.location = { name, detail: 'Position GPS', lat: pos.lat, lon: pos.lon }; if (!o.place) o.place = name; });
-      loadPlaceData(o);
+      setTakeoff(o, { name, detail: 'Position GPS', lat: pos.lat, lon: pos.lon });
     } catch (e) {
       busy = ''; rerender();
       toast(e.message, 'warn');
@@ -932,9 +980,24 @@ const actions = {
     const o = currentRouteOuting();
     const p = placeResults && placeResults[Number(el.dataset.idx)];
     if (!p) return;
-    placeResults = null;
-    update(() => { o.location = { name: p.name, detail: p.detail, lat: p.lat, lon: p.lon, elevation: p.elevation }; o.place = p.name; });
-    loadPlaceData(o);
+    setTakeoff(o, { name: p.name, detail: p.detail, lat: p.lat, lon: p.lon, elevation: p.elevation });
+  },
+  async 'map-confirm'() {
+    const o = currentRouteOuting();
+    const p = pendingPoint;
+    if (!o || !p) return;
+    busy = 'place'; rerender();
+    const name = (await reverseName(p.lat, p.lon)) || `Point ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`;
+    busy = '';
+    setTakeoff(o, { name, detail: 'Point choisi sur la carte', lat: p.lat, lon: p.lon });
+  },
+  'map-cancel'() {
+    pendingPoint = null;
+    rerender();
+  },
+  'map-base'(el) {
+    setBase(el.dataset.value);
+    rerender();
   },
   async 'weather-refresh'() {
     const o = currentRouteOuting();
@@ -1260,6 +1323,7 @@ document.addEventListener('submit', async (e) => {
     e.preventDefault();
     const q = e.target.querySelector('#place-q').value.trim();
     if (!q) return;
+    placeQuery = q;
     busy = 'search'; rerender();
     try {
       placeResults = await searchPlaces(q);
