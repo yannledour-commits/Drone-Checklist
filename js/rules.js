@@ -38,12 +38,24 @@ export function sectionsFor(phase, drone, outing, customItems = []) {
     ...s,
     items: s.items.filter((it) => applies(it, drone, outing)),
   }));
-  const mine = customItems.filter((c) => c.phase === phase);
+  const toItem = (c) => ({ id: c.id, label: c.label, blocking: Boolean(c.blocking), custom: true, ...(c.group ? { group: c.group } : {}) });
+  const mine = [];
+  for (const c of customItems.filter((x) => x.phase === phase)) {
+    const sec = c.section && sections.find((s) => s.id === c.section);
+    if (sec) {
+      // Rangé après le dernier item de la même famille, sinon en fin d'étape.
+      const item = toItem(c);
+      if (!item.group && sec.items.some((it) => it.group)) item.group = 'Mes items';
+      let at = -1;
+      sec.items.forEach((it, k) => { if (it.group === item.group) at = k; });
+      if (at >= 0) sec.items.splice(at + 1, 0, item); else sec.items.push(item);
+    } else mine.push(c);
+  }
   if (mine.length) {
     sections.push({
       id: 'custom',
       title: 'Mes items',
-      items: mine.map((c) => ({ id: c.id, label: c.label, blocking: Boolean(c.blocking), custom: true })),
+      items: mine.map(toItem),
     });
   }
   return sections.filter((s) => s.items.length || s.panel);
@@ -285,4 +297,37 @@ export function makeIcs(items, now = new Date()) {
   // Lignes repliées à 70 caractères (norme iCalendar).
   const fold = (l) => (l.length <= 70 ? l : l.match(/.{1,70}/gu).join('\r\n '));
   return lines.map(fold).join('\r\n') + '\r\n';
+}
+
+/** Emplacements possibles d'un item personnel : étape et famille, pour chaque phase. */
+export function customSlots() {
+  const out = [];
+  for (const phase of ['prep', 'site', 'closing']) {
+    for (const s of CHECKLISTS[phase] || []) {
+      if (!s.items || !s.items.length) continue;
+      const groups = [...new Set(s.items.map((it) => it.group).filter(Boolean))];
+      if (groups.length) for (const g of groups) out.push({ phase, section: s.id, group: g, title: s.title });
+      else out.push({ phase, section: s.id, group: '', title: s.title });
+    }
+  }
+  return out;
+}
+
+/**
+ * Associe une batterie à un vol importé d'AirData (le CSV ne dit pas laquelle).
+ * Le cycle est compté seulement si la sortie n'a pas de journal de vol dans l'app,
+ * sinon il l'est déjà à la clôture. Changer de batterie déplace le cycle.
+ */
+export function setLogBattery(batteries, outing, logId, batteryId) {
+  const log = (outing.logs || []).find((l) => l.id === logId);
+  if (!log) return batteries;
+  let bats = batteries;
+  if (log.cycleOn) bats = bats.map((b) => (b.id === log.cycleOn ? { ...b, cycles: Math.max(0, (Number(b.cycles) || 0) - 1) } : b));
+  log.cycleOn = '';
+  log.batteryId = batteryId || '';
+  if (batteryId && !(outing.flights || []).length && bats.some((b) => b.id === batteryId)) {
+    bats = bats.map((b) => (b.id === batteryId ? { ...b, cycles: (Number(b.cycles) || 0) + 1 } : b));
+    log.cycleOn = batteryId;
+  }
+  return bats;
 }

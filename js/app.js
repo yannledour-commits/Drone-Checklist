@@ -7,6 +7,7 @@ import {
 import {
   applyBatteryCycles, classLost, effectiveSubcat, flightDuration, fmtDuration, fmtMinutes,
   deadlines, deadlineText, isDone, makeIcs, outingSummary, phaseProgress, reminders, sectionsFor,
+  customSlots, setLogBattery,
 } from './rules.js';
 import { exportBackup, getState, importBackup, persist, requestPersistence, resetAll, saveFile, subscribe, touch, uid, update } from './store.js';
 import { mapBase, mountMap, setBase } from './map.js';
@@ -282,6 +283,7 @@ function viewPhase(o, phase, stepId) {
         ${st.total ? `<span class="sec-count ${st.complete ? 'ok' : ''}">${st.complete ? icon('check') : ''}${st.done}/${st.total}</span>` : ''}</div>
       ${panel}
       ${tiles}
+      ${current.items.length && phase !== 'flight' ? `<button class="btn ghost small add-here" data-action="add-custom" data-phase="${esc(phase)}" data-section="${esc(current.id)}">${icon('plus')} Ajouter un item à cette étape</button>` : ''}
     </section>
     ${stepFooter(o, phase, steps, i)}`;
 }
@@ -710,6 +712,7 @@ function logsBlock(o) {
   const logs = o.logs || [];
   if (!logs.length) return '';
   const limit = o.location ? recommendedHeight(o.relief, o.zones).value : 120;
+  const bats = S().batteries.filter((b) => !b.retired || logs.some((l) => l.batteryId === b.id));
   return logs.map((l, i) => {
     const over = l.maxHeightM > limit + 1;
     return `<div class="log-row">
@@ -719,6 +722,7 @@ function logsBlock(o) {
         <span class="small">Hauteur max ${l.maxHeightM}\u00a0m${over ? ` <em class="bad-txt">au-dessus de la limite conseillée (${limit}\u00a0m)</em>` : ''} · distance max ${l.maxDistanceM}\u00a0m · vitesse max ${l.maxSpeedKmh}\u00a0km/h</span>
         <span class="small muted">Batterie ${l.batteryStart ?? '?'} → ${l.batteryEnd ?? '?'}\u00a0%${l.maxBatteryTempC != null ? ` · ${l.maxBatteryTempC}\u00a0°C max` : ''}${l.photos ? ` · ${l.photos} photo${l.photos > 1 ? 's' : ''}` : ''}${l.videoMs ? ` · ${fmtMinutes(l.videoMs)} de vidéo` : ''} · source AirData</span>
         ${l.heightLimitSetM != null ? `<span class="small">Limite réglée dans DJI Fly : ${l.heightLimitSetM}\u00a0m${l.heightLimitSetM > limit ? ` <em class="bad-txt">supérieure à la limite conseillée (${limit}\u00a0m) : à baisser</em>` : ' ✓'}${l.rthHeightM != null ? ` · retour auto à ${l.rthHeightM}\u00a0m` : ''}</span>` : ''}
+        <label class="log-bat small">Batterie utilisée <select data-action-change="log-battery" data-outing="${esc(o.id)}" data-log="${esc(l.id)}"><option value="">?</option>${bats.map((b) => `<option value="${esc(b.id)}" ${b.id === l.batteryId ? 'selected' : ''}>${esc(b.label)} · ${b.cycles} cycle${b.cycles > 1 ? 's' : ''}</option>`).join('')}</select>${l.cycleOn ? ' <span class="muted">cycle compté</span>' : ''}</label>
         ${l.messages && l.messages.length ? `<span class="small muted">Messages : ${esc(l.messages.slice(0, 4).join(' · '))}</span>` : ''}
       </div>
     </div>`;
@@ -857,8 +861,8 @@ function viewSettings() {
 
     <section class="card form">
       <h3>Mes items de checklist</h3>
-      <p class="muted small">Ajoutés au jeu par défaut, dans la phase choisie.</p>
-      ${custom.length ? custom.map((c) => `<div class="row between item-custom"><span>${esc(c.label)} <span class="muted small">· ${esc(PHASES.find((p2) => p2.id === c.phase)?.short || c.phase)}${c.blocking ? ' · bloquant' : ''}</span></span><button class="mini" data-action="del-custom" data-id="${esc(c.id)}" aria-label="Supprimer">${icon('trash')}</button></div>`).join('') : '<p class="muted">Aucun item personnel.</p>'}
+      <p class="muted small">Rangés dans l’étape et la famille choisies. Vous pouvez aussi en ajouter depuis chaque étape de la checklist (bouton en bas de page).</p>
+      ${custom.length ? custom.map((c) => `<div class="row between item-custom"><span>${esc(c.label)} <span class="muted small">· ${esc(PHASES.find((p2) => p2.id === c.phase)?.short || c.phase)}${c.section ? ` › ${esc(CHECKLISTS[c.phase]?.find((x) => x.id === c.section)?.title || '')}` : ''}${c.group ? ` › ${esc(c.group)}` : ''}${c.blocking ? ' · bloquant' : ''}</span></span><button class="mini" data-action="del-custom" data-id="${esc(c.id)}" aria-label="Supprimer">${icon('trash')}</button></div>`).join('') : '<p class="muted">Aucun item personnel.</p>'}
       <button class="btn ghost small" data-action="add-custom">${icon('plus')} Ajouter un item</button>
     </section>
 
@@ -1322,19 +1326,27 @@ const actions = {
   retire(el) {
     update((st) => { const b = st.batteries.find((x) => x.id === el.dataset.id); b.retired = !b.retired; });
   },
-  async 'add-custom'() {
+  async 'add-custom'(el) {
+    const slots = customSlots();
+    const phaseName = (id) => PHASES.find((p2) => p2.id === id)?.short || id;
+    const want = el && el.dataset ? el.dataset : {};
+    let pre = slots.findIndex((x) => x.phase === want.phase && x.section === want.section && (!want.group || x.group === want.group));
+    if (pre < 0) pre = slots.findIndex((x) => x.section === 'gear');
     const r = await ask({
       title: 'Nouvel item',
       fields: [
-        { name: 'label', label: 'Libellé', placeholder: 'Ex. : prévenir le club voisin' },
-        { name: 'phase', label: 'Phase', type: 'select', value: 'prep', options: [{ value: 'prep', label: 'Préparation' }, { value: 'site', label: 'Sur site, avant décollage' }, { value: 'closing', label: 'Clôture' }] },
+        { name: 'label', label: 'Libellé', placeholder: 'Ex. : micro Bluetooth chargé' },
+        { name: 'slot', label: 'Où le ranger', type: 'select', value: String(Math.max(pre, 0)), options: slots.map((x, k) => ({ value: String(k), label: `${phaseName(x.phase)} › ${x.title}${x.group ? ` › ${x.group}` : ''}` })) },
+        { name: 'newGroup', label: 'Ou dans une nouvelle famille (facultatif)', placeholder: 'Ex. : Électronique et son' },
         { name: 'flags', label: 'Options', type: 'checks', options: [{ value: 'blocking', label: 'Bloquant' }] },
       ],
       ok: 'Ajouter',
     });
-    if (!r || !r.label) return;
-    const phase = ['prep', 'site', 'closing'].includes(r.phase) ? r.phase : 'prep';
-    update((st) => { st.customItems.push({ id: `custom.${uid()}`, label: r.label, phase, blocking: r.flags.includes('blocking') }); });
+    if (!r || !r.label || !r.label.trim()) return;
+    const slot = slots[Number(r.slot)] || slots[0];
+    const group = (r.newGroup || '').trim() || slot.group;
+    update((st) => { st.customItems.push({ id: `custom.${uid()}`, label: r.label.trim(), phase: slot.phase, section: slot.section, ...(group ? { group } : {}), blocking: r.flags.includes('blocking') }); });
+    toast(`« ${r.label.trim()} » ajouté${group ? ` dans ${group}` : ''}`, 'ok');
   },
   async ics() {
     const items = deadlines(S()).filter((d) => d.date);
@@ -1398,6 +1410,13 @@ document.addEventListener('change', async (e) => {
     const files = [...(el.files || [])];
     el.value = '';
     if (files.length) importAirdata(files, el.dataset.outing || '');
+    return;
+  }
+  if (el.dataset.actionChange === 'log-battery') {
+    update((st) => {
+      const o = st.outings.find((x) => x.id === el.dataset.outing);
+      if (o) st.batteries = setLogBattery(st.batteries, o, el.dataset.log, el.value);
+    });
     return;
   }
   if (el.dataset.actionChange === 'import') {

@@ -40,6 +40,12 @@ DJI ne donne pas d'accès public aux données de la radiocommande. AirData récu
 
 Chaque vol est rattaché à la sortie du même jour, la plus proche du décollage. Sinon, une sortie « Vol importé » est créée dans le carnet. L'app reprend la durée, la hauteur max (comparée à la limite conseillée de la sortie), la distance, la vitesse, la batterie, les photos et la vidéo, la trace et les messages. Les fichiers sont lus sur l'appareil, rien n'est envoyé.
 
+Le CSV ne dit pas quelle batterie a volé (pas de numéro de série). Sous chaque vol importé, la liste « Batterie utilisée » l'indique : un cycle est ajouté à cette batterie, sauf si la sortie a déjà un journal de vol dans l'app (le cycle y est déjà compté à la clôture). Changer de batterie déplace le cycle.
+
+## Ajouter ses propres items
+
+En bas de chaque étape de checklist, « Ajouter un item à cette étape » ouvre un formulaire : libellé, famille où le ranger (ex. Préparation › Matériel › Image) ou nouvelle famille (ex. « Électronique et son »), et option bloquant. La liste complète se gère dans Réglages > Mes items de checklist.
+
 ## Synchronisation entre appareils (Dropbox)
 
 Dans **Réglages > Synchronisation**, connectez Dropbox sur chaque appareil (iPad, iPhone, PC). Ensuite, les sorties, la flotte, le profil et les réglages restent identiques partout : l'app échange avec Dropbox à l'ouverture, au retour sur l'app, au retour du réseau, et quelques secondes après chaque modification.

@@ -583,3 +583,6 @@ table.rep td:last-child { text-align: right; color: var(--muted); padding-left: 
 .sync-state { display: flex; gap: 8px; align-items: center; font-weight: 600; }
 .sync-state.ok { color: var(--green); }
 .sync-state .ic { width: 18px; height: 18px; }
+.add-here { margin-top: 14px; align-self: flex-start; }
+.log-bat { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.log-bat select { min-height: 36px; padding: 4px 8px; border-radius: 8px; background: var(--card-2); color: inherit; border: 1px solid var(--line); }
