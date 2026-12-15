@@ -1,6 +1,6 @@
 // Service worker : met l'app en cache pour fonctionner sans réseau sur le terrain.
 // Changer VERSION à chaque mise à jour pour que les appareils récupèrent la nouvelle version.
-const VERSION = 'v1.4.0';
+const VERSION = 'v1.5.0';
 const CACHE = `drone-checklist-${VERSION}`;
 const ASSETS = [
   './',
@@ -32,11 +32,30 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-// Cache d'abord (hors ligne), réseau en secours.
+// Réseau d'abord (toujours la dernière version quand il y a du réseau), avec un délai court :
+// sans réseau ou si le réseau traîne sur le terrain, on sert la copie en cache.
+const NET_TIMEOUT_MS = 3000;
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
-  e.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).catch(() => caches.match('./index.html'))),
-  );
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const net = fetch(req, { cache: 'no-cache' }).then((res) => {
+      if (res && res.ok) cache.put(req, res.clone());
+      return res;
+    });
+    const timeout = new Promise((resolve) => setTimeout(resolve, NET_TIMEOUT_MS));
+    try {
+      const res = await Promise.race([net, timeout]);
+      if (res) return res;
+    } catch (err) { /* hors ligne */ }
+    const hit = await cache.match(req, { ignoreSearch: true });
+    if (hit) return hit;
+    try { return await net; } catch (err) { return (await cache.match('./index.html')) || Response.error(); }
+  })());
+});
+
+self.addEventListener('message', (e) => {
+  if (e.data === 'version') e.source.postMessage({ version: VERSION });
 });
