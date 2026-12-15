@@ -31,8 +31,14 @@ export function parseCsv(text) {
 }
 
 // Conversion vers le système métrique selon l'unité indiquée dans l'en-tête.
-const LENGTH = { feet: 0.3048, ft: 0.3048, meters: 1, meter: 1, m: 1 };
-const SPEED = { mph: 1.609344, 'm/s': 3.6, kph: 1, 'km/h': 1, kmh: 1 };
+// Tolérant aux variantes d'écriture (feet, ft, pieds, meters, m, mètres, mph, m/s, km/h…).
+const lengthFactor = (u) => (/^(f|ft|pied)/.test(u) ? 0.3048 : 1);
+function speedFactor(u) {
+  if (/mph|mile|milles/.test(u)) return 1.609344;
+  if (/km|kph|kmh/.test(u)) return 1;
+  if (/m\/s|mps|second|seconde/.test(u)) return 3.6;
+  return 1;
+}
 
 function column(headers, name) {
   const i = headers.findIndex((h) => h === name || h.startsWith(`${name}(`));
@@ -66,8 +72,8 @@ export function parseAirdata(text, fileName = '') {
     msg: column(headers, 'message'),
   };
   if (!col.t || !col.lat || !col.lon || !col.h) throw new Error('Ce fichier ne ressemble pas à un export CSV AirData');
-  const lenK = (c) => (c && LENGTH[c.unit]) || 1;
-  const spdK = (c) => (c && SPEED[c.unit]) || 1;
+  const lenK = (c) => (c ? lengthFactor(c.unit) : 1);
+  const spdK = (c) => (c ? speedFactor(c.unit) : 1);
   const get = (r, c) => (c ? num(r[c.i]) : null);
 
   const data = rows.slice(1).filter((r) => r.length >= headers.length - 2);

@@ -38,6 +38,16 @@ test('vol AirData en unités métriques', () => {
   assert.equal(l.durationMs, 0);
 });
 
+test('vol AirData : variantes d’unités (mètres par seconde, pieds)', () => {
+  const m = 'time(millisecond),datetime(utc),latitude,longitude,height_above_takeoff(m),speed(meters/second)\n0,2026-12-15 10:00:00,44.4,4.4,0,0\n1000,2026-12-15 10:00:01,44.4,4.4,40,10\n';
+  const l = parseAirdata(m);
+  assert.equal(l.maxHeightM, 40);
+  assert.equal(l.maxSpeedKmh, 36);
+  const f = 'time(millisecond),latitude,longitude,height_above_takeoff(ft),speed(km/h)\n0,44.4,4.4,100,20\n';
+  assert.equal(parseAirdata(f).maxHeightM, 30.5);
+  assert.equal(parseAirdata(f).maxSpeedKmh, 20);
+});
+
 test('fichier qui n’est pas un export AirData', () => {
   assert.throws(() => parseAirdata('nom,prenom\na,b\n'), /AirData/);
 });
