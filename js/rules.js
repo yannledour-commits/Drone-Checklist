@@ -60,31 +60,71 @@ export function phaseProgress(phase, drone, outing, customItems = []) {
   return { total: items.length, done, blocking, blockingCount: blocking.length + extra };
 }
 
-/** Rappels d'échéance à afficher sur l'accueil. */
+/** Ajoute des années à une date AAAA-MM-JJ (validité de 5 ans, etc.). */
+export function addYears(isoDay, years) {
+  const [y, m, d] = String(isoDay).slice(0, 10).split('-').map(Number);
+  if (!y) return '';
+  const dt = new Date(Date.UTC(y + years, m - 1, d));
+  return dt.toISOString().slice(0, 10);
+}
+
+/** Nombre de jours entiers entre aujourd'hui et une date AAAA-MM-JJ (négatif si passée). */
+export function daysUntil(isoDay, now = Date.now()) {
+  const [y, m, d] = String(isoDay).slice(0, 10).split('-').map(Number);
+  const t = new Date(now);
+  const today = Date.UTC(t.getFullYear(), t.getMonth(), t.getDate());
+  return Math.round((Date.UTC(y, m - 1, d) - today) / DAY);
+}
+
+/**
+ * Échéancier des validités : exploitant, attestation, assurance, échéances personnelles.
+ * Statut : ok, soon (dans le délai d'alerte), expired, missing (à renseigner).
+ */
+export function deadlines(state, now = Date.now()) {
+  const p = state.pilot || {};
+  const list = [
+    { id: 'operator', label: 'Enregistrement exploitant AlphaTango', date: p.operatorExpiry, warnDays: 90, required: true,
+      detail: p.operatorNumber ? `N° ${p.operatorNumber}` : 'Numéro à renseigner' },
+    { id: 'training', label: 'Attestation de formation A1/A3', date: p.trainingExpiry || (p.trainingDate ? addYears(p.trainingDate, 5) : ''), warnDays: 90, required: false,
+      detail: p.pilotId ? `Télépilote ${p.pilotId}` : 'Conseillée en C0, obligatoire avec la batterie Plus' },
+    { id: 'insurance', label: 'Assurance responsabilité civile', date: p.insuranceExpiry, warnDays: 45, required: true,
+      detail: p.insuranceCompany || '' },
+    ...(p.customDeadlines || []).map((c) => ({ id: c.id, label: c.label, date: c.date, warnDays: Number(c.warnDays) || 30, required: false, detail: '', custom: true })),
+  ];
+  return list
+    .map((d) => {
+      if (!d.date) return { ...d, daysLeft: null, status: 'missing' };
+      const n = daysUntil(d.date, now);
+      return { ...d, daysLeft: n, status: n < 0 ? 'expired' : n <= d.warnDays ? 'soon' : 'ok' };
+    })
+    .sort((a, b) => (a.daysLeft ?? -1e9) - (b.daysLeft ?? -1e9));
+}
+
+/** Texte court d'une échéance : « dans 23 jours », « expirée depuis 3 jours ». */
+export function deadlineText(d) {
+  if (d.status === 'missing') return 'date à renseigner';
+  const n = Math.abs(d.daysLeft);
+  const j = `${n}\u00a0jour${n > 1 ? 's' : ''}`;
+  if (d.daysLeft < 0) return `expirée depuis ${j}`;
+  if (d.daysLeft === 0) return 'expire aujourd\u2019hui';
+  if (n >= 730) return `dans ${Math.floor(n / 365)}\u00a0ans`;
+  if (n >= 365) return 'dans plus d\u2019un an';
+  return `dans ${j}`;
+}
+
+/** Rappels à afficher sur l'accueil. */
 export function reminders(state, now = Date.now()) {
   const out = [];
-  const p = state.pilot || {};
   const s = state.settings || {};
-  const days = (iso) => Math.ceil((new Date(iso).getTime() - now) / DAY);
   const since = (iso) => Math.floor((now - new Date(iso).getTime()) / DAY);
 
-  if (!p.operatorNumber) {
-    out.push({ level: 'warn', text: 'Numéro d’exploitant AlphaTango à renseigner dans le profil', href: '#/reglages' });
+  if (!(state.pilot || {}).operatorNumber) {
+    out.push({ level: 'warn', text: 'Num\u00e9ro d\u2019exploitant AlphaTango \u00e0 renseigner dans le profil', href: '#/reglages' });
   }
-  if (p.insuranceExpiry) {
-    const d = days(p.insuranceExpiry);
-    if (d < 0) out.push({ level: 'danger', text: 'Assurance responsabilité civile expirée', href: '#/reglages' });
-    else if (d <= 60) out.push({ level: 'warn', text: `Assurance responsabilité civile : échéance dans ${d} jour${d > 1 ? 's' : ''}`, href: '#/reglages' });
-  } else {
-    out.push({ level: 'warn', text: 'Échéance de l’assurance à renseigner', href: '#/reglages' });
-  }
-  if (p.trainingDate) {
-    // L'attestation A1/A3 est valable 5 ans.
-    const exp = new Date(p.trainingDate);
-    exp.setFullYear(exp.getFullYear() + 5);
-    const d = days(exp.toISOString());
-    if (d < 0) out.push({ level: 'warn', text: 'Attestation A1/A3 expirée', href: '#/reglages' });
-    else if (d <= 90) out.push({ level: 'info', text: `Attestation A1/A3 : expire dans ${d} jours`, href: '#/reglages' });
+  for (const d of deadlines(state, now)) {
+    if (d.status === 'expired') out.push({ level: 'danger', text: `${d.label}\u00a0: ${deadlineText(d)}`, href: '#/echeances' });
+    else if (d.status === 'soon') out.push({ level: 'warn', text: `${d.label}\u00a0: \u00e9ch\u00e9ance ${deadlineText(d)}`, href: '#/echeances' });
+    else if (d.status === 'missing' && d.required) out.push({ level: 'warn', text: `${d.label}\u00a0: date de fin de validit\u00e9 \u00e0 renseigner`, href: '#/echeances' });
   }
   for (const d of state.drones || []) {
     if (!d.firmwareCheckedAt) {
@@ -157,14 +197,81 @@ export function fmtMinutes(ms) {
   return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
 }
 
-/** Vérifie et normalise un fichier de sauvegarde importé. */
+/** Met à jour d'anciennes données (version 1.0) vers le format courant. */
+export function migrate(state) {
+  const p = state.pilot || (state.pilot = {});
+  if (p.trainingDate && !p.trainingExpiry) p.trainingExpiry = addYears(p.trainingDate, 5);
+  if (!Array.isArray(p.customDeadlines)) p.customDeadlines = [];
+  return state;
+}
+
+/** Champs du profil qu'un fichier « profil » peut remplir. */
+export const PROFILE_FIELDS = ['name', 'operatorNumber', 'operatorRegisteredAt', 'operatorExpiry', 'pilotId', 'trainingExpiry',
+  'insuranceCompany', 'insuranceExpiry', 'docsFolder'];
+
+/** Fusionne un fichier « profil » dans le profil existant, sans toucher au reste. */
+export function mergeProfile(pilot, incoming) {
+  const out = { ...pilot };
+  for (const k of PROFILE_FIELDS) if (incoming[k]) out[k] = String(incoming[k]);
+  if (Array.isArray(incoming.customDeadlines)) {
+    const ids = new Set((out.customDeadlines || []).map((c) => c.id));
+    out.customDeadlines = [...(out.customDeadlines || []), ...incoming.customDeadlines.filter((c) => c && c.id && !ids.has(c.id))];
+  }
+  return out;
+}
+
+/**
+ * Vérifie un fichier importé. Deux sortes :
+ * - sauvegarde complète : { app, state } → { state }
+ * - profil seul : { app, kind: 'profil', pilot } → { profile } (fusionné, rien d'autre n'est remplacé)
+ */
 export function validateBackup(data) {
   if (!data || typeof data !== 'object') throw new Error('Fichier illisible.');
   if (data.app !== 'drone-checklist') throw new Error('Ce fichier n’est pas une sauvegarde Drone Checklist.');
+  if (data.kind === 'profil') {
+    if (!data.pilot || typeof data.pilot !== 'object') throw new Error('Fichier de profil vide.');
+    return { profile: data.pilot };
+  }
   if (!data.state || typeof data.state !== 'object') throw new Error('Sauvegarde vide.');
   const st = data.state;
   for (const k of ['drones', 'batteries', 'outings']) {
     if (st[k] != null && !Array.isArray(st[k])) throw new Error(`Sauvegarde abîmée (${k}).`);
   }
-  return st;
+  return { state: st };
+}
+
+/**
+ * Fichier calendrier (.ics) des échéances, avec des alarmes avant chaque date.
+ * À ouvrir sur l'iPhone ou le PC pour recevoir les alertes du calendrier,
+ * même quand l'app est fermée.
+ */
+export function makeIcs(items, now = new Date()) {
+  const esc = (t) => String(t).replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\n/g, '\\n');
+  const ymd = (iso) => iso.slice(0, 10).replace(/-/g, '');
+  const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Drone Checklist//FR', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Drone Checklist'];
+  for (const d of items) {
+    if (!d.date) continue;
+    const end = new Date(`${d.date.slice(0, 10)}T12:00:00Z`);
+    end.setUTCDate(end.getUTCDate() + 1);
+    const offsets = [...new Set([d.warnDays, 30, 7].filter((n) => n && n <= d.warnDays))].sort((a, b) => b - a);
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:${d.id}-${ymd(d.date)}@drone-checklist`,
+      `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${ymd(d.date)}`,
+      `DTEND;VALUE=DATE:${ymd(end.toISOString())}`,
+      `SUMMARY:${esc(`Drone : échéance ${d.label}`)}`,
+      `DESCRIPTION:${esc(`Échéance ce jour : ${d.label}.${d.detail ? ` ${d.detail}.` : ''} Pensez au renouvellement.`)}`,
+      'TRANSP:TRANSPARENT',
+    );
+    for (const n of offsets) {
+      lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(`${d.label} : échéance dans ${n} jours`)}`, `TRIGGER:-P${n - 1}DT15H`, 'END:VALARM');
+    }
+    lines.push('END:VEVENT');
+  }
+  lines.push('END:VCALENDAR');
+  // Lignes repliées à 70 caractères (norme iCalendar).
+  const fold = (l) => (l.length <= 70 ? l : l.match(/.{1,70}/gu).join('\r\n '));
+  return lines.map(fold).join('\r\n') + '\r\n';
 }

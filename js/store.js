@@ -1,5 +1,5 @@
 // Stockage local (sur l'appareil) et sauvegarde par fichier.
-import { validateBackup } from './rules.js';
+import { mergeProfile, migrate, validateBackup } from './rules.js';
 
 const KEY = 'drone-checklist/v1';
 export const SCHEMA_VERSION = 1;
@@ -14,9 +14,13 @@ export function defaultState() {
     pilot: {
       name: '',
       operatorNumber: '',
-      trainingDate: '',
+      operatorRegisteredAt: '',
+      operatorExpiry: '',
+      pilotId: '',
+      trainingExpiry: '',
       insuranceCompany: '',
       insuranceExpiry: '',
+      customDeadlines: [],
       docsFolder: 'Dropbox / Drone / Doc officielle',
     },
     drones: [
@@ -49,7 +53,7 @@ const listeners = new Set();
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...defaultState(), ...JSON.parse(raw) };
+    if (raw) return migrate({ ...defaultState(), ...JSON.parse(raw) });
   } catch (e) {
     console.warn('Lecture des données impossible', e);
   }
@@ -103,9 +107,18 @@ export function makeBackup() {
  * est téléchargé et peut être déplacé dans le dossier Dropbox.
  */
 export async function exportBackup() {
-  const name = backupFileName();
-  const blob = new Blob([makeBackup()], { type: 'application/json' });
-  const file = typeof File !== 'undefined' ? new File([blob], name, { type: 'application/json' }) : null;
+  const ok = await saveFile(backupFileName(), makeBackup(), 'application/json');
+  if (ok) update((s) => { s.lastBackupAt = new Date().toISOString(); });
+  return ok;
+}
+
+/**
+ * Enregistre un fichier : feuille de partage sur iPhone et iPad,
+ * téléchargement classique sur PC. Renvoie false si l'utilisateur annule.
+ */
+export async function saveFile(name, content, type) {
+  const blob = new Blob([content], { type });
+  const file = typeof File !== 'undefined' ? new File([blob], name, { type }) : null;
   let shared = false;
   const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
   if (touch && file && navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -126,11 +139,14 @@ export async function exportBackup() {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
-  update((s) => { s.lastBackupAt = new Date().toISOString(); });
   return true;
 }
 
-/** Remplace toutes les données par celles d'un fichier de sauvegarde. */
+/**
+ * Importe un fichier : une sauvegarde complète remplace toutes les données,
+ * un fichier « profil » met seulement à jour le profil pilote.
+ * Renvoie 'state' ou 'profile' selon le cas.
+ */
 export async function importBackup(file) {
   const text = await file.text();
   let data;
@@ -139,11 +155,15 @@ export async function importBackup(file) {
   } catch (e) {
     throw new Error('Fichier illisible (JSON invalide).');
   }
-  const st = validateBackup(data);
-  state = { ...defaultState(), ...st };
+  const res = validateBackup(data);
+  if (res.profile) {
+    state.pilot = mergeProfile(state.pilot, res.profile);
+  } else {
+    state = migrate({ ...defaultState(), ...res.state });
+  }
   persist();
   listeners.forEach((l) => l(state));
-  return state;
+  return res.profile ? 'profile' : 'state';
 }
 
 export function resetAll() {

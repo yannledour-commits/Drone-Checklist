@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applies, applyBatteryCycles, classLost, effectiveSubcat, isDone, outingSummary,
-  phaseProgress, reminders, sectionsFor, validateBackup, fmtDuration,
+  addYears, applies, applyBatteryCycles, classLost, deadlines, deadlineText, effectiveSubcat, isDone, makeIcs,
+  mergeProfile, migrate, outingSummary, phaseProgress, reminders, sectionsFor, validateBackup, fmtDuration,
 } from '../js/rules.js';
 
 const mini = { id: 'd1', model: 'DJI Mini 5 Pro', droneClass: 'C0', massG: 249, plusLosesClass: true, firmwareCheckedAt: '2026-12-01' };
@@ -84,7 +84,7 @@ test('bilan et cycles de batterie à la clôture', () => {
 test('rappels : assurance proche, firmware ancien, pas de sauvegarde', () => {
   const now = new Date('2026-12-15T12:00:00Z').getTime();
   const st = {
-    pilot: { operatorNumber: 'FRA123', insuranceExpiry: '2027-01-07' },
+    pilot: { operatorNumber: 'FRA123', operatorExpiry: '2031-11-26', insuranceExpiry: '2027-01-07' },
     drones: [{ ...mini, firmwareCheckedAt: '2026-11-01T00:00:00Z' }],
     batteries: [],
     settings: {},
@@ -100,10 +100,68 @@ test('rappels : assurance proche, firmware ancien, pas de sauvegarde', () => {
 test('import : refuse un fichier qui n’est pas une sauvegarde', () => {
   assert.throws(() => validateBackup({ foo: 1 }));
   assert.throws(() => validateBackup({ app: 'drone-checklist', state: { outings: 'x' } }));
-  assert.deepEqual(validateBackup({ app: 'drone-checklist', state: { outings: [] } }), { outings: [] });
+  assert.deepEqual(validateBackup({ app: 'drone-checklist', state: { outings: [] } }), { state: { outings: [] } });
+  assert.deepEqual(validateBackup({ app: 'drone-checklist', kind: 'profil', pilot: { pilotId: 'X' } }), { profile: { pilotId: 'X' } });
+  assert.throws(() => validateBackup({ app: 'drone-checklist', kind: 'profil' }));
 });
 
 test('format du chrono', () => {
   assert.equal(fmtDuration(754000), '12:34');
   assert.equal(fmtDuration(3723000), '1:02:03');
+});
+
+test('échéancier : statuts, tri et délai d’alerte', () => {
+  const now = new Date('2026-12-15T12:00:00').getTime();
+  const st = { pilot: {
+    operatorNumber: 'FRA1', operatorExpiry: '2031-11-26', trainingExpiry: '2031-11-26',
+    insuranceExpiry: '2027-01-20',
+    customDeadlines: [{ id: 'dl.x', label: 'Révision', date: '2026-12-01', warnDays: 30 }],
+  } };
+  const list = deadlines(st, now);
+  assert.deepEqual(list.map((d) => d.id), ['dl.x', 'insurance', 'operator', 'training']);
+  assert.deepEqual(list.map((d) => d.status), ['expired', 'soon', 'ok', 'ok']);
+  assert.equal(list[1].daysLeft, 36);
+  assert.equal(deadlineText(list[0]), 'expirée depuis 14\u00a0jours');
+  const rem = reminders({ ...st, drones: [], batteries: [], settings: {}, lastBackupAt: '2026-12-14' }, now);
+  assert.equal(rem.filter((r) => r.href === '#/echeances').length, 2);
+  assert.equal(rem.find((r) => r.text.startsWith('Révision')).level, 'danger');
+});
+
+test('échéancier : dates manquantes signalées si obligatoires', () => {
+  const list = deadlines({ pilot: {} });
+  assert.ok(list.every((d) => d.status === 'missing'));
+  const txt = reminders({ pilot: {}, drones: [], batteries: [], settings: {}, lastBackupAt: '2026-12-14' }).map((r) => r.text).join(' | ');
+  assert.match(txt, /Enregistrement exploitant.*à renseigner/);
+  assert.match(txt, /Assurance.*à renseigner/);
+  assert.doesNotMatch(txt, /Attestation/);
+});
+
+test('migration : la date d’obtention devient une date de fin de validité', () => {
+  assert.equal(addYears('2026-11-27', 5), '2031-11-27');
+  const st = migrate({ pilot: { trainingDate: '2026-11-27' } });
+  assert.equal(st.pilot.trainingExpiry, '2031-11-27');
+  assert.deepEqual(st.pilot.customDeadlines, []);
+  assert.equal(migrate({ pilot: { trainingDate: '2026-11-27', trainingExpiry: '2031-11-26' } }).pilot.trainingExpiry, '2031-11-26');
+});
+
+test('profil importé : fusion sans écraser le reste', () => {
+  const out = mergeProfile({ name: 'A', insuranceExpiry: '2027-05-01', customDeadlines: [{ id: 'a' }] },
+    { operatorNumber: 'FRA1', insuranceExpiry: '', unknown: 'x', customDeadlines: [{ id: 'a' }, { id: 'b' }] });
+  assert.equal(out.name, 'A');
+  assert.equal(out.operatorNumber, 'FRA1');
+  assert.equal(out.insuranceExpiry, '2027-05-01');
+  assert.equal(out.unknown, undefined);
+  assert.deepEqual(out.customDeadlines.map((c) => c.id), ['a', 'b']);
+});
+
+test('calendrier : un événement par date et des alarmes avant', () => {
+  const ics = makeIcs([
+    { id: 'operator', label: 'Enregistrement exploitant', date: '2031-11-26', warnDays: 90, detail: 'N° FRA1' },
+    { id: 'insurance', label: 'Assurance; RC', date: '', warnDays: 45 },
+  ], new Date('2026-12-15T10:00:00Z'));
+  assert.match(ics, /^BEGIN:VCALENDAR\r\n/);
+  assert.equal((ics.match(/BEGIN:VEVENT/g) || []).length, 1);
+  assert.match(ics, /DTSTART;VALUE=DATE:20311126/);
+  assert.match(ics, /DTEND;VALUE=DATE:20311127/);
+  assert.deepEqual(ics.match(/TRIGGER:[^\r]+/g), ['TRIGGER:-P89DT15H', 'TRIGGER:-P29DT15H', 'TRIGGER:-P6DT15H']);
 });
