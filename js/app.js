@@ -1,5 +1,9 @@
 // Drone Checklist : routeur, écrans et actions.
-import { CHECKLISTS, EVENT_TYPES, FLIGHT_REMINDERS, LINKS, PHASES } from './checklists.js';
+import { CHECKLISTS, EVENT_TYPES, FLIGHT_REMINDERS, LINKS, PHASES, TRANSPORTS } from './checklists.js';
+import {
+  MAX_GUSTS_KMH, fetchForecast, fetchNow, fetchRelief, geoportailUrl, gpsPosition, hoursForDay, reverseName,
+  searchPlaces, weatherAt, windLevel,
+} from './geo.js';
 import {
   applyBatteryCycles, classLost, effectiveSubcat, flightDuration, fmtDuration, fmtMinutes,
   deadlines, deadlineText, isDone, makeIcs, outingSummary, phaseProgress, reminders, sectionsFor,
@@ -9,7 +13,6 @@ import { ask, esc, fmtDate, fmtLongDate, fmtTime, icon, toast, today } from './u
 
 const view = document.getElementById('view');
 const PHASE_IDS = PHASES.map((p) => p.id);
-const MAX_GUSTS_KMH = 38; // Mini 5 Pro : 10,7 m/s
 
 // ---------- Données dérivées ----------
 
@@ -50,7 +53,7 @@ function itemTile(o, it) {
   const na = Boolean(c.na && c.reason);
   const state = c.checked ? 'done' : na ? 'na' : 'todo';
   const stateLabel = { done: 'Fait', na: 'Non applicable', todo: 'À faire' }[state];
-  return `<div class="tile ${state}${it.blocking ? ' blocking' : ''}">
+  return `<div class="tile ${state}${it.blocking ? ' blocking' : ''}${it.link ? ' has-link' : ''}">
     <button class="tile-main" data-action="toggle" data-item="${esc(it.id)}" aria-pressed="${c.checked ? 'true' : 'false'}">
       <span class="tile-top">
         <span class="tile-state">${state === 'done' ? icon('check') : state === 'na' ? '<b>N/A</b>' : ''}</span>
@@ -95,16 +98,44 @@ function tally(o, phase) {
   </div>`;
 }
 
-function phaseHeader(o, phase, backHref, backLabel) {
+const stepHref = (o, phase, stepId) => `#/sortie/${o.id}/${phase}/${stepId}`;
+const phaseSteps = (o, phase) => sectionsFor(phase, droneById(o.droneId), o, S().customItems);
+
+/** Une étape est terminée quand tous ses points sont réglés (ou, sans points, quand elle a été vue). */
+function stepState(o, phase, s) {
+  const blocking = s.items.filter((it) => it.blocking && !isDone(o, it.id)).length + (s.panel === 'battery' && !o.battery ? 1 : 0);
+  const done = s.items.filter((it) => isDone(o, it.id)).length;
+  let complete;
+  if (s.panel === 'battery') complete = Boolean(o.battery);
+  else if (!s.items.length) complete = Boolean(o.visited && o.visited[`${phase}.${s.id}`]);
+  else complete = done === s.items.length;
+  return { done, total: s.items.length, blocking, complete };
+}
+
+function phaseHeader(o, phase, steps, current) {
   const idx = PHASE_IDS.indexOf(phase) + 1;
-  const title = PHASES[idx - 1].label;
-  return `<header class="page-head">
-    <a class="back" href="${backHref}">${icon('back')} ${esc(backLabel)}</a>
-    <p class="eyebrow">Étape ${idx} sur 4 · ${esc(fmtDate(o.date))} · ${esc(o.place || 'Lieu à préciser')}</p>
-    <h1>${esc(title)}</h1>
-    ${progressBar(o, phase)}
+  const ph = PHASES[idx - 1];
+  const back = idx > 1 ? { href: phaseHref(o, PHASE_IDS[idx - 2]), label: PHASES[idx - 2].short } : { href: '#/', label: 'Accueil' };
+  const tabs = steps.map((s, i) => {
+    const st = stepState(o, phase, s);
+    const cls = s.id === current.id ? 'current' : st.complete ? 'done' : st.blocking ? 'blocked' : '';
+    return `<a class="step-tab ${cls}" href="${stepHref(o, phase, s.id)}" ${s.id === current.id ? 'aria-current="step"' : ''}>
+      <span class="st-num">${st.complete ? icon('check') : i + 1}</span>
+      <span class="st-text"><span class="st-title">${esc(s.title)}</span><span class="st-count">${st.total ? `${st.done}/${st.total}` : st.complete ? 'vu' : '—'}${st.blocking ? ` · ${st.blocking} bloq.` : ''}</span></span>
+    </a>`;
+  }).join('');
+  return `<header class="phase-head">
+    <a class="back" href="${back.href}">${icon('back')} ${esc(back.label)}</a>
+    <div class="phase-band">
+      <span class="phase-num">${idx}</span>
+      <div><p class="eyebrow">Phase ${idx} sur 4 · ${esc(ph.when)}</p><h1>${esc(ph.label)}</h1></div>
+    </div>
+    <p class="eyebrow">${esc(fmtDate(o.date))} · ${esc(o.place || 'Lieu à préciser')}</p>
   </header>
-  ${tally(o, phase)}`;
+  <div class="phase-sticky">
+    <nav class="step-tabs" aria-label="Étapes">${tabs}</nav>
+    ${tally(o, phase)}
+  </div>`;
 }
 
 function emptyState(text, actionHtml = '') {
@@ -203,43 +234,242 @@ function viewNewOuting() {
     </form>`;
 }
 
-function viewPrep(o) {
-  const st = S();
-  const drone = droneById(o.droneId);
-  const sections = sectionsFor('prep', drone, o, st.customItems);
-  const w = o.weather || {};
-  const gustsHigh = Number(w.gusts) > MAX_GUSTS_KMH || Number(w.wind) > MAX_GUSTS_KMH;
-  const weatherExtra = `<div class="wx">
-      <label class="wx-cell"><span>Vent km/h</span><input type="number" inputmode="decimal" data-scope="weather" data-field="wind" value="${esc(w.wind ?? '')}"></label>
-      <label class="wx-cell ${gustsHigh ? 'bad' : ''}"><span>Rafales km/h</span><input type="number" inputmode="decimal" data-scope="weather" data-field="gusts" value="${esc(w.gusts ?? '')}"></label>
-      <label class="wx-cell"><span>Pluie mm</span><input type="number" inputmode="decimal" data-scope="weather" data-field="rain" value="${esc(w.rain ?? '')}"></label>
-      <label class="wx-cell"><span>Temp. °C</span><input type="number" inputmode="decimal" data-scope="weather" data-field="temp" value="${esc(w.temp ?? '')}"></label>
-      <label class="wx-cell"><span>Coucher du soleil</span><input type="time" data-scope="weather" data-field="sunset" value="${esc(w.sunset ?? '')}"></label>
-    </div>
-    ${gustsHigh ? `<p class="warn-line">${icon('alert')} Au-delà de ${MAX_GUSTS_KMH} km/h, le Mini 5 Pro n’est plus garanti stable.</p>` : ''}
-    ${w.sunset ? `<p class="muted small">Coucher du soleil ${esc(w.sunset)} · vol de nuit interdit sans dérogation.</p>` : ''}`;
+// ---------- Pages d'étape (préparation, sur site, clôture) ----------
 
-  const mission = `<section class="card">
-      <h3>Mission et plans à tourner</h3>
-      <div class="form two">
-        <label class="field"><span>Lieu</span><input data-scope="outing" data-field="place" value="${esc(o.place || '')}"></label>
-        <label class="field"><span>Date</span><input type="date" data-scope="outing" data-field="date" value="${esc(o.date || '')}"></label>
-        <label class="field full"><span>Objectif vidéo</span><input data-scope="outing" data-field="purpose" value="${esc(o.purpose || '')}"></label>
-        <label class="field full"><span>Batterie prévue</span><select data-scope="outing" data-field="battery" data-rerender="1">
-          <option value="" ${!o.battery ? 'selected' : ''}>À confirmer sur site</option>
-          <option value="standard" ${o.battery === 'standard' ? 'selected' : ''}>Standard (reste C0)</option>
-          <option value="plus" ${o.battery === 'plus' ? 'selected' : ''}>Plus (perd la classe C0)</option>
-        </select></label>
+function viewPhase(o, phase, stepId) {
+  const steps = phaseSteps(o, phase);
+  let current = steps.find((s) => s.id === stepId);
+  if (!current) {
+    current = steps.find((s) => !stepState(o, phase, s).complete) || steps[0];
+    // On fige l'étape dans l'adresse : la page ne saute pas quand on coche le dernier point.
+    history.replaceState(null, '', stepHref(o, phase, current.id));
+  }
+  const i = steps.indexOf(current);
+  // Une étape sans points est « vue » dès qu'on l'ouvre.
+  if (!current.items.length && current.panel !== 'battery') {
+    o.visited = o.visited || {};
+    if (!o.visited[`${phase}.${current.id}`]) { o.visited[`${phase}.${current.id}`] = true; persist(); }
+  }
+  const panel = current.panel ? (PANELS[current.panel] || (() => ''))(o, phase) : '';
+  const st = stepState(o, phase, current);
+  const tiles = current.items.length ? `<div class="tiles">${current.items.map((it) => itemTile(o, it)).join('')}</div>` : '';
+  return `${phaseHeader(o, phase, steps, current)}
+    <section class="step-page" data-step="${esc(current.id)}">
+      <div class="step-title"><span class="muted">Étape ${i + 1} sur ${steps.length}</span><h2>${esc(current.title)}</h2>
+        ${st.total ? `<span class="sec-count ${st.complete ? 'ok' : ''}">${st.complete ? icon('check') : ''}${st.done}/${st.total}</span>` : ''}</div>
+      ${panel}
+      ${tiles}
+    </section>
+    ${stepFooter(o, phase, steps, i)}`;
+}
+
+function stepFooter(o, phase, steps, i) {
+  const prev = steps[i - 1];
+  const next = steps[i + 1];
+  const prevBtn = prev ? `<a class="btn ghost nav-btn" href="${stepHref(o, phase, prev.id)}">${icon('back')} ${esc(prev.title)}</a>` : '';
+  if (next) {
+    const sb = stepState(o, phase, steps[i]).blocking;
+    return `<footer class="sticky-foot">
+      ${sb ? `<p class="foot-msg bad">${sb} point${sb > 1 ? 's' : ''} bloquant${sb > 1 ? 's' : ''} dans cette étape</p>` : ''}
+      <div class="row gap">${prevBtn}<a class="btn primary grow nav-btn" href="${stepHref(o, phase, next.id)}">${esc(next.title)} ${icon('next')}</a></div>
+    </footer>`;
+  }
+  const prog = phaseProgress(phase, droneById(o.droneId), o, S().customItems);
+  const n = prog.blockingCount;
+  const msg = n === 0
+    ? '<p class="foot-msg ok">Tous les points bloquants sont réglés.</p>'
+    : `<p class="foot-msg bad">${n} point${n > 1 ? 's' : ''} bloquant${n > 1 ? 's' : ''} restant${n > 1 ? 's' : ''} dans la phase</p>`;
+  const action = phase === 'closing'
+    ? `<button class="btn ${n ? 'disabled' : 'success'} grow nav-btn" data-action="close-outing" ${n ? 'aria-disabled="true"' : ''}>Clôturer la sortie</button>`
+    : `<button class="btn ${n ? 'disabled' : 'primary'} grow nav-btn" data-action="advance" data-phase="${phase}" ${n ? 'aria-disabled="true"' : ''}>${phase === 'prep' ? 'Partir sur site' : 'Prêt à décoller'} ${icon('next')}</button>`;
+  return `<footer class="sticky-foot">${msg}<div class="row gap">${prevBtn}${action}</div></footer>`;
+}
+
+// ---------- Blocs d'outils des étapes ----------
+
+let placeResults = null;
+let busy = '';
+
+function stat(label, value, cls = '') {
+  return `<div class="stat ${cls}"><span>${esc(label)}</span><strong>${value}</strong></div>`;
+}
+
+function panelPlace(o) {
+  const loc = o.location;
+  const r = o.relief;
+  const results = placeResults ? (placeResults.length
+    ? `<div class="results">${placeResults.map((p, k) => `<button class="result" data-action="pick-place" data-idx="${k}"><strong>${esc(p.name)}</strong><span class="muted small">${esc(p.detail)}${p.elevation != null ? ` · ${Math.round(p.elevation)} m` : ''}</span></button>`).join('')}</div>`
+    : '<p class="muted">Aucun lieu trouvé. Essayez le nom de la commune.</p>') : '';
+  return `<div class="card panel">
+    <form class="search-row" data-form="place-search">
+      <input id="place-q" type="search" placeholder="Commune, site, lieu-dit…" value="${esc(o.place || '')}" aria-label="Rechercher un lieu">
+      <button class="btn primary" type="submit">${busy === 'search' ? 'Recherche…' : 'Chercher'}</button>
+      <button class="btn ghost" type="button" data-action="place-gps">${busy === 'gps' ? 'Position…' : 'Ma position'}</button>
+    </form>
+    ${results}
+    ${loc ? `<div class="loc">
+      <p><strong>${esc(loc.name)}</strong>${loc.detail ? ` <span class="muted">· ${esc(loc.detail)}</span>` : ''}<br><span class="muted small">${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}</span></p>
+      <div class="stats-grid">
+        ${stat('Altitude du sol', r ? `${r.takeoff}\u00a0m` : loc.elevation != null ? `${Math.round(loc.elevation)}\u00a0m` : '—')}
+        ${r ? stat(`Relief à ${r.radius}\u00a0m`, `${r.min}–${r.max}\u00a0m`) : ''}
+        ${r ? stat('Terrain plus bas de', `${Math.max(0, r.drop)}\u00a0m`, r.drop > 20 ? 'warn' : '') : ''}
+        ${r ? stat('Limite de hauteur conseillée', `${r.heightLimit}\u00a0m`, r.heightLimit < 120 ? 'warn' : 'ok') : ''}
       </div>
-      ${shotList(o, true)}
-    </section>`;
+      ${r ? `<p class="muted small">Les 120\u00a0m se mesurent depuis le sol sous le drone. Si vous décollez d’ici et survolez le point le plus bas (${Math.max(0, r.drop)}\u00a0m plus bas), réglez la limite de hauteur de DJI Fly à ${r.heightLimit}\u00a0m. Relief estimé par satellite, à confirmer sur place.</p>` : busy === 'place' ? '<p class="muted">Calcul du relief…</p>' : ''}
+      <div class="row gap wrap">
+        <a class="btn ghost" href="${esc(geoportailUrl(loc.lat, loc.lon))}" target="_blank" rel="noopener">${icon('link')} Restrictions drones (Géoportail)</a>
+        <a class="btn ghost" href="https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lon}" target="_blank" rel="noopener">${icon('link')} Itinéraire</a>
+      </div>
+    </div>` : '<p class="muted small">Choisissez le lieu pour obtenir automatiquement l’altitude, le relief, la météo et la carte des restrictions centrée.</p>'}
+  </div>`;
+}
 
-  const body = sections.map((s) => sectionTiles(o, s, s.weather ? weatherExtra : '')).join('');
-  return `${phaseHeader(o, 'prep', '#/', 'Accueil')}
-    <div class="tile-page">${body}</div>
-    <h2 class="sec">Détails de la sortie</h2>
-    <div class="cols">${mission}</div>
-    ${phaseFooter(o, 'prep', 'Passer à « Sur site »')}`;
+function panelWeather(o) {
+  const w = o.weather || {};
+  const loc = o.location;
+  const hour = Number(o.time ?? 10);
+  const hours = o.forecast ? hoursForDay(o.forecast, o.date).filter((h) => h.hour >= 6 && h.hour <= 21) : [];
+  const gLevel = windLevel(w.gusts);
+  const late = w.sunset && `${String(hour).padStart(2, '0')}:00` >= w.sunset;
+  const strip = hours.length ? `<div class="hours" role="list">${hours.map((h) => `<button class="hour ${windLevel(h.gusts)} ${h.hour === hour ? 'on' : ''}" data-action="pick-hour" data-hour="${h.hour}">
+      <span class="h">${h.hour}\u00a0h</span><strong>${Math.round(h.gusts ?? 0)}</strong><span class="u">rafales</span><span class="small">${Math.round(h.wind ?? 0)} · ${h.rainProb ?? 0}\u00a0%</span></button>`).join('')}</div>
+      <p class="muted small">Touchez une heure pour l’heure prévue du vol. Rafales et vent en km/h, risque de pluie en %.</p>`
+    : o.forecast ? '<p class="muted">Pas de prévision pour cette date (Open-Meteo prévoit 16 jours à l’avance).</p>' : '';
+  return `<div class="card panel">
+    <div class="row gap wrap between">
+      <label class="field inline"><span>Heure prévue</span><select data-scope="outing" data-field="time" data-rerender="1">${Array.from({ length: 16 }, (_, k) => k + 6).map((h) => `<option value="${h}" ${h === hour ? 'selected' : ''}>${h}\u00a0h</option>`).join('')}</select></label>
+      ${loc ? `<button class="btn primary" data-action="weather-refresh">${busy === 'weather' ? 'Chargement…' : 'Actualiser la météo'}</button>` : `<a class="btn ghost" href="${stepHref(o, 'prep', 'place')}">Choisir d’abord le lieu</a>`}
+    </div>
+    ${strip}
+    <div class="stats-grid">
+      ${stat('Vent', w.wind !== '' && w.wind != null ? `${w.wind}\u00a0km/h${w.dir ? ` ${esc(w.dir)}` : ''}` : '—')}
+      ${stat('Rafales', w.gusts !== '' && w.gusts != null ? `${w.gusts}\u00a0km/h` : '—', gLevel === 'bad' ? 'bad' : gLevel === 'watch' ? 'warn' : 'ok')}
+      ${w.wind120 !== '' && w.wind120 != null ? stat('Vent à 120\u00a0m', `${w.wind120}\u00a0km/h`, windLevel(w.wind120) === 'bad' ? 'bad' : '') : ''}
+      ${stat('Pluie', w.rain !== '' && w.rain != null ? `${w.rain}\u00a0mm${w.rainProb !== '' && w.rainProb != null ? ` · ${w.rainProb}\u00a0%` : ''}` : '—', Number(w.rainProb) >= 40 ? 'warn' : '')}
+      ${stat('Température', w.temp !== '' && w.temp != null ? `${w.temp}\u00a0°C` : '—', w.temp !== '' && w.temp != null && Number(w.temp) < 8 ? 'warn' : '')}
+      ${stat('Soleil', w.sunset ? `${w.sunrise ? `${esc(w.sunrise)} – ` : ''}${esc(w.sunset)}` : '—', late ? 'bad' : '')}
+    </div>
+    ${gLevel === 'bad' ? `<p class="warn-line">${icon('alert')} Rafales au-delà de ${MAX_GUSTS_KMH}\u00a0km/h : le Mini 5 Pro n’est plus garanti stable.</p>` : ''}
+    ${late ? `<p class="warn-line">${icon('alert')} Heure prévue après le coucher du soleil : vol de nuit interdit sans dérogation.</p>` : ''}
+    <details class="manual"><summary>Saisie manuelle</summary>
+      <div class="wx">
+        <label class="wx-cell"><span>Vent km/h</span><input type="number" inputmode="decimal" data-scope="weather" data-field="wind" value="${esc(w.wind ?? '')}"></label>
+        <label class="wx-cell"><span>Rafales km/h</span><input type="number" inputmode="decimal" data-scope="weather" data-field="gusts" value="${esc(w.gusts ?? '')}"></label>
+        <label class="wx-cell"><span>Pluie mm</span><input type="number" inputmode="decimal" data-scope="weather" data-field="rain" value="${esc(w.rain ?? '')}"></label>
+        <label class="wx-cell"><span>Temp. °C</span><input type="number" inputmode="decimal" data-scope="weather" data-field="temp" value="${esc(w.temp ?? '')}"></label>
+        <label class="wx-cell"><span>Coucher du soleil</span><input type="time" data-scope="weather" data-field="sunset" value="${esc(w.sunset ?? '')}"></label>
+      </div>
+    </details>
+    ${o.forecast ? `<p class="muted small">Prévisions Open-Meteo du ${esc(new Date(o.forecast.fetchedAt).toLocaleString('fr-FR'))}, gardées pour le terrain hors ligne.</p>` : ''}
+  </div>`;
+}
+
+function panelGear(o) {
+  const t = o.transport || S().settings.defaultTransport || 'voiture';
+  const n = S().batteries.filter((b) => !b.retired && (!b.droneId || b.droneId === o.droneId)).length;
+  return `<div class="card panel">
+    <p class="muted">Comment vous déplacez-vous ? La liste s’adapte.</p>
+    <div class="choice three">${TRANSPORTS.map((x) => `<button class="opt-card ${t === x.id ? 'on' : ''}" data-action="transport" data-value="${x.id}" aria-pressed="${t === x.id}"><span class="radio"></span><strong>${x.label}</strong></button>`).join('')}</div>
+    <p class="muted small">${n} batterie${n > 1 ? 's' : ''} active${n > 1 ? 's' : ''} dans votre flotte. Les items froid et pluie apparaissent selon la météo prévue.</p>
+  </div>`;
+}
+
+function panelMission(o) {
+  return `<div class="card panel">
+    <div class="form two">
+      <label class="field"><span>Lieu</span><input data-scope="outing" data-field="place" value="${esc(o.place || '')}"></label>
+      <label class="field"><span>Date</span><input type="date" data-scope="outing" data-field="date" data-rerender="1" value="${esc(o.date || '')}"></label>
+      <label class="field full"><span>Objectif vidéo</span><input data-scope="outing" data-field="purpose" value="${esc(o.purpose || '')}"></label>
+      <label class="field full"><span>Batterie prévue</span><select data-scope="outing" data-field="battery" data-rerender="1">
+        <option value="" ${!o.battery ? 'selected' : ''}>À confirmer sur site</option>
+        <option value="standard" ${o.battery === 'standard' ? 'selected' : ''}>Standard (reste C0)</option>
+        <option value="plus" ${o.battery === 'plus' ? 'selected' : ''}>Plus (perd la classe C0)</option>
+      </select></label>
+    </div>
+    <h3 class="sub">Plans à tourner</h3>
+    ${shotList(o, true)}
+  </div>`;
+}
+
+function panelBattery(o) {
+  const lost = classLost(droneById(o.droneId), o);
+  return `<section class="card question ${o.battery ? '' : 'pending'}">
+    <h3>Quelle batterie est montée ?</h3>
+    <div class="choice">
+      <button class="opt-card ${o.battery === 'standard' ? 'on' : ''}" data-action="battery" data-value="standard" aria-pressed="${o.battery === 'standard'}">
+        <span class="radio"></span><strong>Standard</strong><span class="small">Reste C0 · vol ${esc(o.subcategory || 'A1')}</span>
+      </button>
+      <button class="opt-card warn ${o.battery === 'plus' ? 'on' : ''}" data-action="battery" data-value="plus" aria-pressed="${o.battery === 'plus'}">
+        <span class="radio"></span><strong>Plus</strong><span class="small">Perd la classe C0 · conditions A3</span>
+      </button>
+    </div>
+    ${lost ? `<p class="warn-line">${icon('alert')} Batterie Plus : vol en conditions A3. Aucune personne survolée, 150\u00a0m des zones habitées, formation A1/A3 obligatoire.</p>` : ''}
+  </section>`;
+}
+
+function panelNow(o) {
+  const n = o.siteWeather;
+  const w = o.weather || {};
+  return `<div class="card panel">
+    <div class="row gap wrap between">
+      <strong>Conditions sur place</strong>
+      <button class="btn primary" data-action="now-refresh">${busy === 'now' ? 'Mesure…' : 'Météo actuelle'}</button>
+    </div>
+    ${n ? `<div class="stats-grid">
+      ${stat('Vent', `${Math.round(n.wind)}\u00a0km/h ${esc(n.dir || '')}`)}
+      ${stat('Rafales', `${Math.round(n.gusts)}\u00a0km/h`, windLevel(n.gusts) === 'bad' ? 'bad' : windLevel(n.gusts) === 'watch' ? 'warn' : 'ok')}
+      ${stat('Température', `${n.temp}\u00a0°C`, Number(n.temp) < 8 ? 'warn' : '')}
+      ${stat('Pluie', `${n.rain}\u00a0mm`, Number(n.rain) > 0 ? 'warn' : '')}
+    </div>
+    <p class="muted small">Relevé à ${esc(fmtTime(n.at))} (modèle Open-Meteo).${w.sunset ? ` Coucher du soleil ${esc(w.sunset)}.` : ''}</p>
+    ${windLevel(n.gusts) === 'bad' ? `<p class="warn-line">${icon('alert')} Rafales trop fortes pour le Mini 5 Pro : reportez le vol.</p>` : ''}`
+    : `<p class="muted small">Utilise votre position GPS, ou le lieu choisi en préparation.${w.sunset ? ` Coucher du soleil ${esc(w.sunset)}.` : ''}</p>`}
+    ${o.relief ? `<p class="muted small">Limite de hauteur conseillée d’après le relief : ${o.relief.heightLimit}\u00a0m.</p>` : ''}
+  </div>`;
+}
+
+function panelSummary(o) {
+  const sum = outingSummary(o);
+  const bats = Object.entries(sum.batteryUse).map(([id, k]) => {
+    const b = batteryById(id);
+    return b ? `<div class="row between"><span>${esc(b.label)}</span><span class="muted">${b.cycles} → ${b.cycles + k} cycles</span></div>` : '';
+  }).join('');
+  return `<div class="cols">
+    <section class="card">
+      <div class="stats">
+        <div><span class="muted small">Vols</span><strong>${sum.flights}</strong></div>
+        <div><span class="muted small">Temps de vol</span><strong>${fmtMinutes(sum.totalMs)}</strong></div>
+        <div><span class="muted small">Alertes</span><strong>${sum.alerts}</strong></div>
+      </div>
+      ${sum.shotsTotal ? `<p class="muted small">Plans tournés : ${sum.shotsDone} sur ${sum.shotsTotal}</p>` : ''}
+      <label class="field"><span>Notes de fin de sortie</span><textarea rows="2" data-scope="outing" data-field="notes">${esc(o.notes || '')}</textarea></label>
+      <a class="btn ghost small" href="#/carnet/${o.id}">Aperçu du compte rendu</a>
+    </section>
+    ${bats ? `<section class="card"><h3>Batteries mises à jour à la clôture</h3><div class="stack-s">${bats}</div></section>` : ''}
+  </div>`;
+}
+
+const PANELS = { place: panelPlace, weather: panelWeather, gear: panelGear, mission: panelMission, battery: panelBattery, now: panelNow, summary: panelSummary };
+
+/** Reporte la prévision de l'heure choisie dans la fiche météo de la sortie. */
+function applyForecast(o) {
+  if (!o.forecast) return;
+  const w = weatherAt(o.forecast, o.date, o.time ?? 10);
+  if (w) o.weather = { ...(o.weather || {}), ...w, source: 'Open-Meteo' };
+}
+
+async function loadPlaceData(o) {
+  const loc = o.location;
+  busy = 'place';
+  rerender();
+  const [relief, forecast] = await Promise.allSettled([fetchRelief(loc.lat, loc.lon), fetchForecast(loc.lat, loc.lon)]);
+  busy = '';
+  update(() => {
+    if (relief.status === 'fulfilled' && relief.value) o.relief = relief.value;
+    if (forecast.status === 'fulfilled') { o.forecast = forecast.value; applyForecast(o); }
+  });
+  if (relief.status === 'rejected' && forecast.status === 'rejected') toast('Pas de réseau : relief et météo non récupérés', 'warn');
+  else toast('Altitude, relief et météo récupérés', 'ok');
 }
 
 function shotList(o, editable) {
@@ -256,41 +486,6 @@ function shotList(o, editable) {
   ${editable ? `<button class="btn ghost small" data-action="add-shot">${icon('plus')} Ajouter un plan</button>` : ''}`;
 }
 
-function phaseFooter(o, phase, nextLabel) {
-  const prog = phaseProgress(phase, droneById(o.droneId), o, S().customItems);
-  const n = prog.blockingCount;
-  const msg = n === 0
-    ? `<p class="foot-msg ok">Tous les points bloquants sont réglés.</p>`
-    : `<p class="foot-msg bad">${n} point${n > 1 ? 's' : ''} bloquant${n > 1 ? 's' : ''} restant${n > 1 ? 's' : ''}${phase === 'site' && !o.battery ? ' (dont la question batterie)' : ''}</p>`;
-  return `<footer class="sticky-foot">
-    ${msg}
-    <button class="btn ${n ? 'disabled' : 'primary'} block" data-action="advance" data-phase="${phase}" ${n ? 'aria-disabled="true"' : ''}>${esc(nextLabel)}</button>
-  </footer>`;
-}
-
-function viewSite(o) {
-  const st = S();
-  const drone = droneById(o.droneId);
-  const lost = classLost(drone, o);
-  const sections = sectionsFor('site', drone, o, st.customItems);
-  const batteryQ = `<section class="card question ${o.battery ? '' : 'pending'}">
-      <h3>Quelle batterie est montée ?</h3>
-      <div class="choice">
-        <button class="opt-card ${o.battery === 'standard' ? 'on' : ''}" data-action="battery" data-value="standard" aria-pressed="${o.battery === 'standard'}">
-          <span class="radio"></span><strong>Standard</strong><span class="small">Reste C0 · vol ${esc(o.subcategory || 'A1')}</span>
-        </button>
-        <button class="opt-card warn ${o.battery === 'plus' ? 'on' : ''}" data-action="battery" data-value="plus" aria-pressed="${o.battery === 'plus'}">
-          <span class="radio"></span><strong>Plus</strong><span class="small">Perd la classe C0 · conditions A3</span>
-        </button>
-      </div>
-      ${lost ? `<p class="warn-line">${icon('alert')} Batterie Plus : vol en conditions A3. Aucune personne survolée, 150 m des zones habitées, formation A1/A3 obligatoire.</p>` : ''}
-    </section>`;
-  return `${phaseHeader(o, 'site', phaseHref(o, 'prep'), 'Préparation')}
-    ${batteryQ}
-    <div class="tile-page">${sections.map((s) => sectionTiles(o, s)).join('')}</div>
-    ${phaseFooter(o, 'site', 'Prêt à décoller')}`;
-}
-
 function viewFlight(o) {
   const st = S();
   const f = activeFlight(o);
@@ -298,7 +493,7 @@ function viewFlight(o) {
   const alertMin = Number(st.settings.batteryAlertMin) || 20;
   const header = `<header class="page-head">
       <a class="back" href="${phaseHref(o, 'site')}">${icon('back')} Sur site</a>
-      <div class="row between"><p class="eyebrow">Étape 3 sur 4 · ${f ? `vol ${flights.indexOf(f) + 1}` : `${flights.length} vol${flights.length > 1 ? 's' : ''}`}</p>${f ? '<span class="tag live">EN VOL</span>' : ''}</div>
+      <div class="row between"><p class="eyebrow">Phase 3 sur 4 · ${f ? `vol ${flights.indexOf(f) + 1}` : `${flights.length} vol${flights.length > 1 ? 's' : ''}`}</p>${f ? '<span class="tag live">EN VOL</span>' : ''}</div>
       ${f ? '' : '<h1>En vol</h1>'}
       ${f ? '' : progressBar(o, 'flight')}
     </header>`;
@@ -352,41 +547,6 @@ function eventText(e) {
   if (e.type === 'shot') return `Plan tourné${e.note ? ` : ${e.note}` : ''}`;
   if (e.type === 'note') return e.note || 'Note';
   return `${base}${e.note ? ` · ${e.note}` : ''}`;
-}
-
-function viewClosing(o) {
-  const st = S();
-  const drone = droneById(o.droneId);
-  const sum = outingSummary(o);
-  const sections = sectionsFor('closing', drone, o, st.customItems);
-  const prog = phaseProgress('closing', drone, o, st.customItems);
-  const bats = Object.entries(sum.batteryUse).map(([id, n]) => {
-    const b = batteryById(id);
-    return b ? `<div class="row between"><span>${esc(b.label)}</span><span class="muted">${b.cycles} → ${b.cycles + n} cycles</span></div>` : '';
-  }).join('');
-  const n = prog.blockingCount;
-  return `${phaseHeader(o, 'closing', '#/', 'Accueil')}
-    <div class="tile-page">${sections.map((s) => sectionTiles(o, s)).join('')}</div>
-    <div class="cols">
-      <section class="card">
-        <h3>Bilan</h3>
-        <div class="stats">
-          <div><span class="muted small">Vols</span><strong>${sum.flights}</strong></div>
-          <div><span class="muted small">Temps de vol</span><strong>${fmtMinutes(sum.totalMs)}</strong></div>
-          <div><span class="muted small">Alertes</span><strong>${sum.alerts}</strong></div>
-        </div>
-        ${sum.shotsTotal ? `<p class="muted small">Plans tournés : ${sum.shotsDone} sur ${sum.shotsTotal}</p>` : ''}
-        <label class="field"><span>Notes de fin de sortie</span><textarea rows="2" data-scope="outing" data-field="notes">${esc(o.notes || '')}</textarea></label>
-      </section>
-      ${bats ? `<section class="card"><h3>Batteries mises à jour à la clôture</h3><div class="stack-s">${bats}</div></section>` : ''}
-    </div>
-    <footer class="sticky-foot">
-      ${n ? `<p class="foot-msg bad">${n} point${n > 1 ? 's' : ''} bloquant${n > 1 ? 's' : ''} restant${n > 1 ? 's' : ''}</p>` : ''}
-      <div class="row gap">
-        <a class="btn ghost grow" href="#/carnet/${o.id}">Aperçu du compte rendu</a>
-        <button class="btn ${n ? 'disabled' : 'success'} grow" data-action="close-outing" ${n ? 'aria-disabled="true"' : ''}>Clôturer</button>
-      </div>
-    </footer>`;
 }
 
 function viewFleet() {
@@ -590,7 +750,7 @@ let wakeLock = null;
 
 function route() {
   const parts = (location.hash.replace(/^#\/?/, '') || '').split('/').filter(Boolean);
-  const [a, b, c] = parts;
+  const [a, b, c, d] = parts;
   let html;
   let nav = a || 'accueil';
   if (!a) html = viewHome();
@@ -605,7 +765,8 @@ function route() {
       const phase = PHASE_IDS.includes(c) ? c : o.phase;
       // Pas d'accès à une étape plus avancée que celle atteinte.
       if (phaseIndex(phase) > phaseIndex(o.phase)) { location.replace(phaseHref(o, o.phase)); return; }
-      html = { prep: viewPrep, site: viewSite, flight: viewFlight, closing: viewClosing }[phase](o);
+      html = phase === 'flight' ? viewFlight(o) : viewPhase(o, phase, d);
+      document.body.dataset.phase = phase;
     }
   } else if (a === 'flotte') html = viewFleet();
   else if (a === 'carnet' && b) { nav = 'carnet'; const o = outingById(b); html = o ? viewReport(o) : viewNotFound(); }
@@ -621,10 +782,22 @@ function route() {
   if (sameRoute) window.scrollTo(0, y);
   else window.scrollTo(0, 0);
 
+  if (!(a === 'sortie' && b && b !== 'nouvelle')) delete document.body.dataset.phase;
   document.querySelectorAll('[data-nav]').forEach((el) => el.classList.toggle('active', el.dataset.nav === nav));
   document.body.classList.toggle('has-foot', Boolean(view.querySelector('.sticky-foot')));
   view.classList.toggle('only-todo', onlyTodo);
   setupChrono();
+  autoSearchPlace();
+}
+
+// À la première ouverture de l'étape Lieu, on cherche tout seul le nom saisi à la création.
+const autoSearched = new Set();
+function autoSearchPlace() {
+  const form = view.querySelector('[data-form="place-search"]');
+  const o = currentRouteOuting();
+  if (!form || !o || o.location || !o.place || autoSearched.has(o.id) || busy) return;
+  autoSearched.add(o.id);
+  form.requestSubmit();
 }
 
 function rerender() {
@@ -699,6 +872,66 @@ function currentRouteOuting() {
 }
 
 const actions = {
+  async 'place-gps'() {
+    const o = currentRouteOuting();
+    busy = 'gps'; rerender();
+    try {
+      const pos = await gpsPosition();
+      const name = (await reverseName(pos.lat, pos.lon)) || 'Ma position';
+      busy = '';
+      placeResults = null;
+      update(() => { o.location = { name, detail: 'Position GPS', lat: pos.lat, lon: pos.lon }; if (!o.place) o.place = name; });
+      loadPlaceData(o);
+    } catch (e) {
+      busy = ''; rerender();
+      toast(e.message, 'warn');
+    }
+  },
+  'pick-place'(el) {
+    const o = currentRouteOuting();
+    const p = placeResults && placeResults[Number(el.dataset.idx)];
+    if (!p) return;
+    placeResults = null;
+    update(() => { o.location = { name: p.name, detail: p.detail, lat: p.lat, lon: p.lon, elevation: p.elevation }; o.place = p.name; });
+    loadPlaceData(o);
+  },
+  async 'weather-refresh'() {
+    const o = currentRouteOuting();
+    if (!o.location) return;
+    busy = 'weather'; rerender();
+    try {
+      const fc = await fetchForecast(o.location.lat, o.location.lon);
+      busy = '';
+      update(() => { o.forecast = fc; applyForecast(o); });
+      toast('Météo mise à jour', 'ok');
+    } catch (e) {
+      busy = ''; rerender();
+      toast('Pas de réseau : météo non mise à jour', 'warn');
+    }
+  },
+  'pick-hour'(el) {
+    const o = currentRouteOuting();
+    update(() => { o.time = Number(el.dataset.hour); applyForecast(o); });
+  },
+  transport(el) {
+    const o = currentRouteOuting();
+    update((st) => { o.transport = el.dataset.value; st.settings.defaultTransport = el.dataset.value; });
+  },
+  async 'now-refresh'() {
+    const o = currentRouteOuting();
+    busy = 'now'; rerender();
+    try {
+      let pos = null;
+      try { pos = await gpsPosition(); } catch (e) { pos = o.location; }
+      if (!pos) throw new Error('Position inconnue : activez la localisation ou choisissez le lieu en préparation.');
+      const now = await fetchNow(pos.lat, pos.lon);
+      busy = '';
+      update(() => { o.siteWeather = now; });
+    } catch (e) {
+      busy = ''; rerender();
+      toast(e.message.startsWith('Position') ? e.message : 'Pas de réseau : météo actuelle indisponible', 'warn');
+    }
+  },
   'only-todo'() {
     onlyTodo = !onlyTodo;
     rerender();
@@ -746,7 +979,13 @@ const actions = {
   advance(el) {
     if (el.getAttribute('aria-disabled') === 'true') {
       const first = view.querySelector('.question.pending, .tile.todo.blocking');
-      if (first) {
+      if (!first) {
+        // Le point bloquant est dans une autre étape : on y va.
+        const o = currentRouteOuting();
+        const phase = el.dataset.phase || o.phase;
+        const target = phaseSteps(o, phase).find((st) => stepState(o, phase, st).blocking);
+        if (target) location.hash = stepHref(o, phase, target.id);
+      } else {
         first.scrollIntoView({ behavior: 'smooth', block: 'center' });
         first.classList.add('flash');
         setTimeout(() => first.classList.remove('flash'), 1200);
@@ -935,7 +1174,11 @@ document.addEventListener('change', async (e) => {
     else if (scope === 'settings') set(st.settings);
     else if (scope === 'drone') set(st.drones.find((d) => d.id === el.dataset.id));
     else if (scope === 'battery') set(st.batteries.find((b) => b.id === el.dataset.id));
-    else if (scope === 'outing') set(currentRouteOuting());
+    else if (scope === 'outing') {
+      const o = currentRouteOuting();
+      set(o);
+      if (['date', 'time'].includes(field)) applyForecast(o);
+    }
     else if (scope === 'weather') { const o = currentRouteOuting(); o.weather = o.weather || {}; set(o.weather); }
   };
   if (quiet && !['weather', 'drone'].includes(scope)) {
@@ -946,7 +1189,21 @@ document.addEventListener('change', async (e) => {
   }
 });
 
-document.addEventListener('submit', (e) => {
+document.addEventListener('submit', async (e) => {
+  if (e.target.dataset.form === 'place-search') {
+    e.preventDefault();
+    const q = e.target.querySelector('#place-q').value.trim();
+    if (!q) return;
+    busy = 'search'; rerender();
+    try {
+      placeResults = await searchPlaces(q);
+    } catch (err) {
+      placeResults = null;
+      toast('Pas de réseau : recherche impossible', 'warn');
+    }
+    busy = ''; rerender();
+    return;
+  }
   if (e.target.id !== 'new-outing') return;
   e.preventDefault();
   const f = new FormData(e.target);
@@ -966,6 +1223,8 @@ document.addEventListener('submit', (e) => {
       weather: {},
       flights: [],
       phase: 'prep',
+      transport: st.settings.defaultTransport || 'voiture',
+      time: 10,
       createdAt: new Date().toISOString(),
     });
   });

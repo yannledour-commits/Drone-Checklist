@@ -24,6 +24,10 @@ export function applies(item, drone, outing) {
   if (w.battery && (!outing || outing.battery !== w.battery)) return false;
   if (w.classLost != null && classLost(drone, outing) !== w.classLost) return false;
   if (w.subcats && !w.subcats.includes(effectiveSubcat(drone, outing))) return false;
+  if (w.transport && !w.transport.includes((outing && outing.transport) || 'voiture')) return false;
+  const wx = (outing && outing.weather) || {};
+  if (w.cold && !(wx.temp !== '' && wx.temp != null && Number(wx.temp) < 8)) return false;
+  if (w.wet && !(Number(wx.rainProb) >= 40 || Number(wx.rain) > 0)) return false;
   return true;
 }
 
@@ -42,7 +46,7 @@ export function sectionsFor(phase, drone, outing, customItems = []) {
       items: mine.map((c) => ({ id: c.id, label: c.label, blocking: Boolean(c.blocking), custom: true })),
     });
   }
-  return sections.filter((s) => s.items.length || s.weather);
+  return sections.filter((s) => s.items.length || s.panel);
 }
 
 /** Un item est réglé s'il est coché ou justifié (non applicable avec motif). */
