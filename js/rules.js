@@ -162,15 +162,20 @@ export function flightDuration(f, now = Date.now()) {
 /** Bilan d'une sortie. */
 export function outingSummary(outing, now = Date.now()) {
   const flights = outing.flights || [];
-  const totalMs = flights.reduce((a, f) => a + flightDuration(f, now), 0);
+  const logs = outing.logs || [];
+  // Les vols importés d'AirData comptent quand aucun vol n'a été chronométré dans l'app.
+  const useLogs = !flights.length && logs.length > 0;
+  const totalMs = useLogs ? logs.reduce((a, l) => a + (l.durationMs || 0), 0) : flights.reduce((a, f) => a + flightDuration(f, now), 0);
   const events = flights.flatMap((f) => f.events || []);
   const alerts = events.filter((e) => ['wind', 'person', 'signal', 'rth'].includes(e.type));
   const shots = outing.shots || [];
   const batteryUse = {};
   for (const f of flights) if (f.batteryId) batteryUse[f.batteryId] = (batteryUse[f.batteryId] || 0) + 1;
   return {
-    flights: flights.length,
+    flights: useLogs ? logs.length : flights.length,
     totalMs,
+    logs: logs.length,
+    maxHeightM: logs.reduce((m, l) => Math.max(m, l.maxHeightM || 0), 0),
     alerts: alerts.length,
     incidents: events.filter((e) => e.type === 'incident').length,
     shotsDone: shots.filter((s) => s.done).length,

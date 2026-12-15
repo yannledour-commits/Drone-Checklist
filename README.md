@@ -30,6 +30,16 @@ Règles transverses :
 - **Alertes dans le calendrier** : « Ajouter à mon calendrier » crée un fichier `.ics` avec un événement par échéance et des alarmes avant, pour être prévenu même app fermée (iPhone, iPad, Outlook).
 - Autres rappels sur l'accueil : firmware non vérifié depuis 30 jours, batteries très utilisées, absence de sauvegarde.
 
+## Vols importés d'AirData
+
+DJI ne donne pas d'accès public aux données de la radiocommande. AirData récupère les journaux de DJI Fly après chaque vol, et l'app importe ensuite ces vols :
+
+1. Une fois : créer un compte sur app.airdata.com et activer la synchronisation automatique des journaux DJI Fly (compte DJI lié dans AirData).
+2. Après la sortie : sur AirData, ouvrir le vol puis télécharger le **CSV** (lien sous la carte du vol). Sur iPad ou iPhone, l'enregistrer dans Fichiers.
+3. Dans l'app : Clôture > Bilan, compte rendu ou Carnet de vol > « Importer des vols AirData ». On peut choisir plusieurs fichiers à la fois.
+
+Chaque vol est rattaché à la sortie du même jour, la plus proche du décollage. Sinon, une sortie « Vol importé » est créée dans le carnet. L'app reprend la durée, la hauteur max (comparée à la limite conseillée de la sortie), la distance, la vitesse, la batterie, les photos et la vidéo, la trace et les messages. Les fichiers sont lus sur l'appareil, rien n'est envoyé.
+
 ## Sauvegarde (Dropbox)
 
 Les données restent sur l'appareil (stockage du navigateur). Dans **Réglages > Sauvegarde** :
@@ -72,6 +82,7 @@ css/app.css             thème sombre, mise en page, impression PDF
 js/checklists.js        contenu des checklists par défaut (items, bloquants, conditions)
 js/rules.js             logique pure : conditions, progression, rappels, bilan (testée)
 js/geo.js               lieu, relief, météo : appels Open-Meteo et IGN, calculs testés
+js/airdata.js           lecture des CSV AirData et rattachement aux sorties (testé)
 js/map.js               carte du point de décollage (Leaflet, fonds IGN, calque des zones drones)
 js/store.js             stockage local, export et import de sauvegarde
 js/ui.js                icônes, dialogues, formats de date
