@@ -148,6 +148,77 @@ a.card:hover { text-decoration: none; border-color: #36424f; }
 .mini:hover { color: var(--text); border-color: #3a4756; text-decoration: none; }
 .mini .ic { width: 18px; height: 18px; }
 
+/* ---------- Checklist en tuiles ---------- */
+.tally {
+  position: sticky; top: 0; z-index: 12; margin: 0 -16px 14px; padding: calc(10px + var(--safe-t)) 16px 12px;
+  background: rgba(10, 15, 20, 0.94); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line);
+}
+.tally-nums { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tally-big { font-size: 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tally-big strong { font-size: 34px; color: var(--text); font-weight: 800; }
+.tally-txt { flex: 1; font-size: 16px; font-weight: 600; min-width: 140px; }
+.tally-txt em { font-style: normal; color: var(--red); }
+.tally.complete .tally-big strong, .tally.complete .tally-txt { color: var(--green); }
+.tally-bar { height: 8px; border-radius: 4px; background: var(--line); margin-top: 10px; overflow: hidden; }
+.tally-bar span { display: block; height: 100%; background: var(--green); border-radius: 4px; transition: width 0.25s ease; }
+.chip-btn {
+  min-height: 40px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--line);
+  background: var(--card); color: var(--text); font-weight: 650; font-size: 14px; cursor: pointer;
+}
+.chip-btn.on { background: var(--orange); border-color: var(--orange); color: var(--orange-ink); }
+
+.tile-page { display: grid; gap: 22px; margin-bottom: 26px; }
+.tile-section > h3 { display: flex; justify-content: space-between; align-items: center; font-size: 18px; margin-bottom: 10px; }
+.sec-count { display: inline-flex; align-items: center; gap: 4px; font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sec-count.ok { color: var(--green); }
+.sec-count .ic { width: 18px; height: 18px; stroke-width: 2.6; }
+.tile-section > .wx, .tile-section > .warn-line, .tile-section > p { margin-top: 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 158px), 1fr)); gap: 10px; }
+
+.tile {
+  position: relative; display: flex; flex-direction: column; min-height: 118px;
+  border-radius: 16px; border: 2px solid var(--line); background: var(--card);
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+}
+.tile:active { transform: scale(0.98); }
+.tile-main {
+  flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left;
+  padding: 12px 12px 14px; background: none; border: 0; cursor: pointer; color: inherit; border-radius: 14px;
+}
+.tile-top { display: flex; align-items: center; gap: 8px; width: 100%; padding-right: 44px; flex-wrap: wrap; }
+.tile-state {
+  flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  border: 2.5px solid #56646f; font-size: 10px;
+}
+.tile-state .ic { width: 20px; height: 20px; stroke-width: 3.2; }
+.tile-status { font-size: 12px; font-weight: 750; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.tile-label { font-size: 17px; font-weight: 650; line-height: 1.25; }
+.tile-help { font-size: 13px; color: var(--muted); line-height: 1.3; }
+.tile-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; }
+.tile-tools .mini { min-width: 38px; height: 34px; background: rgba(10, 15, 20, 0.55); }
+
+/* À faire bloquant : liseré rouge */
+.tile.todo.blocking { border-color: #7c3038; }
+/* Fait : vert plein, visible de loin et au soleil */
+.tile.done { background: var(--green); border-color: var(--green); color: var(--green-ink); }
+.tile.done .tile-state { background: var(--green-ink); border-color: var(--green-ink); color: var(--green); }
+.tile.done .tile-status, .tile.done .tile-help { color: rgba(4, 20, 13, 0.75); }
+.tile.done .tile-tools .mini { background: rgba(4, 20, 13, 0.15); border-color: rgba(4, 20, 13, 0.25); color: var(--green-ink); }
+/* Non applicable : hachuré, atténué */
+.tile.na {
+  background: repeating-linear-gradient(135deg, #151c24 0 10px, #1b232c 10px 20px);
+  border-style: dashed; border-color: #4a5563;
+}
+.tile.na .tile-label { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+.tile.na .tile-state { border-color: #6b7785; color: var(--muted); }
+.tile.na .tile-help { color: var(--amber); }
+.tile.flash { animation: flash 0.4s ease 3; }
+@keyframes flash { 50% { border-color: var(--red); box-shadow: 0 0 0 4px rgba(252, 165, 165, 0.35); } }
+
+/* Filtre « reste à faire » */
+.only-todo .tile.done, .only-todo .tile.na, .only-todo .tile-section.all-done { display: none; }
+.shots { margin-top: 10px; margin-bottom: 4px; }
+
 /* ---------- Boutons ---------- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -198,7 +269,7 @@ input::-webkit-calendar-picker-indicator { filter: invert(0.8); }
 .warn-line .ic { width: 18px; height: 18px; margin-top: 1px; }
 
 /* ---------- Question batterie ---------- */
-.question { border: 2px solid var(--orange); }
+.question { border: 2px solid var(--orange); margin-bottom: 18px; }
 .question.pending { box-shadow: 0 0 0 4px rgba(255, 122, 61, 0.12); }
 .question > h3 { border: 0; }
 .choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
@@ -328,6 +399,14 @@ table.rep td:last-child { text-align: right; color: var(--muted); padding-left: 
 .toast.ok { background: #0f3a2b; color: var(--green); }
 .toast.warn { background: var(--amber-bg); color: var(--amber); }
 
+/* Pages de checklist sur téléphone : on masque la barre d'onglets pour laisser la place aux tuiles. */
+@media (max-width: 899px) {
+  body.has-foot .tabbar { display: none; }
+  body.has-foot .sticky-foot { bottom: 0; padding-bottom: calc(12px + var(--safe-b)); }
+  body.has-foot main { padding-bottom: calc(140px + var(--safe-b)); }
+  .tally-txt { font-size: 15px; }
+}
+
 /* ---------- Téléphone étroit ---------- */
 @media (max-width: 380px) {
   .form.two { grid-template-columns: 1fr; }
@@ -347,6 +426,10 @@ table.rep td:last-child { text-align: right; color: var(--muted); padding-left: 
   .sidebar a.active { color: var(--text); background: var(--card-2); border-left-color: var(--orange); }
   .sidebar .brand { color: var(--text); font-weight: 800; font-size: 20px; margin-bottom: 18px; border: 0; }
   main { max-width: 1280px; width: 100%; padding: 28px 32px 48px; }
+  .tally { margin: 0 -32px 18px; padding: 12px 32px 14px; }
+  .tiles { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  .tile { min-height: 128px; }
+  .tile-label { font-size: 18px; }
   body.has-foot main { padding-bottom: 170px; }
   .cols { grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); align-items: start; }
   .grid-home { grid-template-columns: 1.1fr 1fr; gap: 0 24px; }

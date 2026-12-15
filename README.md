@@ -14,6 +14,8 @@ Un seul code pour **PC Windows, iPhone et iPad**. Mode sombre. Fonctionne **hors
 | 3. En vol | Gros chrono, alerte sonore et vibration après N minutes, événements en un geste (vent fort, personne, signal faible, retour auto, plan tourné, note), journal horodaté, plusieurs vols par sortie, écran maintenu allumé. |
 | 4. Clôture | Bilan (vols, temps, alertes, plans), checklist après vol, mise à jour automatique des cycles de batterie, compte rendu exportable en PDF, carnet de vol. |
 
+Chaque phase se présente comme une page de **grosses tuiles à toucher** : grise = à faire, verte = fait (avec l'heure), hachurée = non applicable avec motif, liseré rouge = bloquant. Un compteur fixé en haut affiche en temps réel le nombre de points faits, restants et bloquants, et le bouton « Reste à faire » masque ce qui est déjà réglé. Sur téléphone, la barre d'onglets est masquée sur ces pages pour laisser toute la place aux tuiles.
+
 Règles transverses :
 
 - Les items **bloquants** empêchent de passer à l'étape suivante tant qu'ils ne sont pas cochés ou justifiés (« N/A » avec motif, repris dans le compte rendu).
