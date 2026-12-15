@@ -578,3 +578,8 @@ table.rep td:last-child { text-align: right; color: var(--muted); padding-left: 
 .trace circle { fill: #34d399; }
 .bad-txt { color: var(--red); font-style: normal; font-weight: 700; }
 @media print { .trace { background: none; border: 1px solid #ccc; } .trace polyline { stroke: #c2410c; } }
+
+/* Synchronisation */
+.sync-state { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.sync-state.ok { color: var(--green); }
+.sync-state .ic { width: 18px; height: 18px; }

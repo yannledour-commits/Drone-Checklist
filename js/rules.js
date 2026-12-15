@@ -117,7 +117,7 @@ export function deadlineText(d) {
 }
 
 /** Rappels à afficher sur l'accueil. */
-export function reminders(state, now = Date.now()) {
+export function reminders(state, now = Date.now(), syncedAt = '') {
   const out = [];
   const s = state.settings || {};
   const since = (iso) => Math.floor((now - new Date(iso).getTime()) / DAY);
@@ -144,7 +144,9 @@ export function reminders(state, now = Date.now()) {
       out.push({ level: 'info', text: `Batterie ${b.label} : ${b.cycles} cycles, à surveiller`, href: '#/flotte' });
     }
   }
-  if (!state.lastBackupAt) {
+  if (syncedAt && since(syncedAt) <= 14) {
+    // Synchronisé avec Dropbox récemment : c'est une sauvegarde.
+  } else if (!state.lastBackupAt) {
     out.push({ level: 'info', text: 'Aucune sauvegarde vers Dropbox pour l’instant', href: '#/reglages' });
   } else if (since(state.lastBackupAt) > 14) {
     out.push({ level: 'info', text: `Dernière sauvegarde il y a ${since(state.lastBackupAt)} jours`, href: '#/reglages' });
