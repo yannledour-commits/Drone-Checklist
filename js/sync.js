@@ -7,7 +7,7 @@ import { defaultState, getState, onLocalChange, replaceState } from './store.js'
 
 // Clé de l'app Dropbox (publique : elle identifie l'app, ce n'est pas un secret).
 // Peut aussi être saisie dans Réglages.
-export const DROPBOX_APP_KEY = '';
+export const DROPBOX_APP_KEY = 'bsds1x9n47khdox';
 
 const KEY = 'drone-checklist/dropbox';
 const FILE = '/drone-checklist.json';
