@@ -2,9 +2,9 @@
 import { CHECKLISTS, EVENT_TYPES, FLIGHT_REMINDERS, LINKS, PHASES } from './checklists.js';
 import {
   applyBatteryCycles, classLost, effectiveSubcat, flightDuration, fmtDuration, fmtMinutes,
-  isDone, outingSummary, phaseProgress, reminders, sectionsFor,
+  deadlines, deadlineText, isDone, makeIcs, outingSummary, phaseProgress, reminders, sectionsFor,
 } from './rules.js';
-import { exportBackup, getState, importBackup, persist, requestPersistence, resetAll, subscribe, uid, update } from './store.js';
+import { exportBackup, getState, importBackup, persist, requestPersistence, resetAll, saveFile, subscribe, uid, update } from './store.js';
 import { ask, esc, fmtDate, fmtLongDate, fmtTime, icon, toast, today } from './ui.js';
 
 const view = document.getElementById('view');
@@ -127,6 +127,10 @@ function viewHome() {
       <div>
         <h2 class="sec">Rappels</h2>
         <div class="stack">${remHtml}</div>
+      </div>
+      <div>
+        <h2 class="sec">Échéancier</h2>
+        <a class="card dl-mini" href="#/echeances">${deadlines(st).filter((d) => d.status !== 'missing' || d.required).slice(0, 4).map((d) => `<div class="row between"><span>${esc(d.label)}</span><span class="dl-badge ${d.status}">${d.date ? esc(fmtShortDate(d.date)) : 'à renseigner'}</span></div>`).join('')}</a>
       </div>
       ${drone ? `<div>
         <h2 class="sec">Mon drone</h2>
@@ -463,10 +467,16 @@ function viewSettings() {
       ${field('name', 'Nom')}
       ${field('operatorNumber', 'Numéro d’exploitant AlphaTango', 'text', 'FRA…')}
       <div class="form two">
-        ${field('trainingDate', 'Attestation A1/A3 obtenue le', 'date')}
-        ${field('insuranceExpiry', 'Échéance assurance RC', 'date')}
+        ${field('operatorRegisteredAt', 'Exploitant enregistré le', 'date')}
+        ${field('operatorExpiry', 'Enregistrement valable jusqu’au', 'date')}
+      </div>
+      ${field('pilotId', 'Numéro de télépilote (attestation A1/A3)', 'text', 'FRA-RP-…')}
+      <div class="form two">
+        ${field('trainingExpiry', 'Attestation A1/A3 valable jusqu’au', 'date')}
+        ${field('insuranceExpiry', 'Assurance RC valable jusqu’au', 'date')}
       </div>
       ${field('insuranceCompany', 'Assureur et numéro de contrat')}
+      <a class="btn ghost small" href="#/echeances">${icon('clock')} Voir l’échéancier et les alertes</a>
       <label class="field"><span>Justificatifs (dans Dropbox)</span><input data-scope="pilot" data-field="docsFolder" value="${esc(p.docsFolder || '')}"></label>
       <p class="muted small">${icon('folder')} L’app ne copie pas vos documents officiels : elle indique seulement où les trouver.</p>
       <p class="muted small"><a href="${LINKS.alphatango}" target="_blank" rel="noopener">AlphaTango</a> · <a href="${LINKS.fox}" target="_blank" rel="noopener">Formation Fox AlphaTango</a> · <a href="${LINKS.ministere}" target="_blank" rel="noopener">Règles de la catégorie ouverte</a></p>
@@ -504,6 +514,42 @@ function viewSettings() {
     </div>`;
 }
 
+const STATUS_LABEL = { ok: 'Valide', soon: 'Bientôt', expired: 'Expirée', missing: 'À renseigner' };
+
+function fmtShortDate(isoDay) {
+  const [y, m, d] = isoDay.slice(0, 10).split('-');
+  return `${d}/${m}/${y}`;
+}
+
+function viewDeadlines() {
+  const st = S();
+  const list = deadlines(st);
+  const row = (d) => `<div class="dl ${d.status}">
+      <div class="dl-main">
+        <strong>${esc(d.label)}</strong>
+        ${d.detail ? `<span class="muted small">${esc(d.detail)}</span>` : ''}
+        <span class="small">${d.date ? `Valable jusqu’au ${esc(fmtLongDate(d.date))} · ` : ''}${esc(deadlineText(d))} · alerte ${d.warnDays} jours avant</span>
+      </div>
+      <div class="dl-side">
+        <span class="dl-badge ${d.status}">${STATUS_LABEL[d.status]}</span>
+        ${d.custom ? `<button class="mini" data-action="del-deadline" data-id="${esc(d.id)}" aria-label="Supprimer">${icon('trash')}</button>` : ''}
+      </div>
+    </div>`;
+  const hasDates = list.some((d) => d.date);
+  return `<header class="page-head">
+      <a class="back" href="#/reglages">${icon('back')} Réglages</a>
+      <h1>Échéancier</h1>
+      <p class="muted">Les alertes s’affichent sur l’accueil avant chaque échéance. Pour être prévenu même app fermée, ajoutez les échéances à votre calendrier.</p>
+    </header>
+    <section class="card dl-list">${list.map(row).join('')}</section>
+    <div class="row gap wrap actions-row">
+      <button class="btn primary" data-action="ics" ${hasDates ? '' : 'disabled'}>${icon('clock')} Ajouter à mon calendrier</button>
+      <button class="btn ghost" data-action="add-deadline">${icon('plus')} Autre échéance</button>
+      <a class="btn ghost" href="#/reglages">${icon('pen')} Modifier les dates</a>
+    </div>
+    <p class="muted small">Le calendrier reçoit un événement à chaque date de fin de validité, avec des alertes 90, 30 et 7 jours avant (45, 30 et 7 pour l’assurance). Après un renouvellement, changez la date dans Réglages et ajoutez de nouveau au calendrier.</p>`;
+}
+
 function viewNotFound() {
   return emptyState('Page introuvable.', '<a class="btn primary" href="#/">Accueil</a>');
 }
@@ -536,6 +582,7 @@ function route() {
   else if (a === 'carnet' && b) { nav = 'carnet'; const o = outingById(b); html = o ? viewReport(o) : viewNotFound(); }
   else if (a === 'carnet') html = viewLogbook();
   else if (a === 'reglages') html = viewSettings();
+  else if (a === 'echeances') { html = viewDeadlines(); nav = 'echeances'; }
   else html = viewNotFound();
 
   const sameRoute = view.dataset.route === location.hash;
@@ -765,6 +812,32 @@ const actions = {
     const phase = ['prep', 'site', 'closing'].includes(r.phase) ? r.phase : 'prep';
     update((st) => { st.customItems.push({ id: `custom.${uid()}`, label: r.label, phase, blocking: r.flags.includes('blocking') }); });
   },
+  async ics() {
+    const items = deadlines(S()).filter((d) => d.date);
+    if (!items.length) return;
+    try {
+      const ok = await saveFile('drone-checklist-echeances.ics', makeIcs(items), 'text/calendar');
+      if (ok) toast('Fichier calendrier prêt : ouvrez-le pour ajouter les alertes', 'ok');
+    } catch (e) {
+      toast(`Export impossible\u00a0: ${e.message}`, 'warn');
+    }
+  },
+  async 'add-deadline'() {
+    const r = await ask({
+      title: 'Nouvelle échéance',
+      fields: [
+        { name: 'label', label: 'Intitulé', placeholder: 'Ex.\u00a0: révision de la radiocommande' },
+        { name: 'date', label: 'Date', type: 'date' },
+        { name: 'warnDays', label: 'Prévenir combien de jours avant', type: 'number', value: '30' },
+      ],
+      ok: 'Ajouter',
+    });
+    if (!r || !r.label || !r.date) return;
+    update((st) => { (st.pilot.customDeadlines = st.pilot.customDeadlines || []).push({ id: `dl.${uid()}`, label: r.label, date: r.date, warnDays: Number(r.warnDays) || 30 }); });
+  },
+  'del-deadline'(el) {
+    update((st) => { st.pilot.customDeadlines = (st.pilot.customDeadlines || []).filter((c) => c.id !== el.dataset.id); });
+  },
   'del-custom'(el) {
     update((st) => { st.customItems = st.customItems.filter((c) => c.id !== el.dataset.id); });
   },
@@ -804,8 +877,8 @@ document.addEventListener('change', async (e) => {
     el.value = '';
     if (!r) return;
     try {
-      await importBackup(file);
-      toast('Sauvegarde importée', 'ok');
+      const kind = await importBackup(file);
+      toast(kind === 'profile' ? 'Profil pilote mis à jour' : 'Sauvegarde importée', 'ok');
     } catch (err) {
       toast(err.message, 'warn');
     }

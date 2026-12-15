@@ -246,6 +246,23 @@ input::-webkit-calendar-picker-indicator { filter: invert(0.8); }
 .bat { background: var(--card-2); border-radius: 10px; padding: 8px 10px; display: grid; }
 .outing-row { display: grid; gap: 6px; }
 
+/* ---------- Échéancier ---------- */
+.dl-list { padding-top: 4px; padding-bottom: 4px; }
+.dl { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.dl:last-child { border-bottom: 0; }
+.dl-main { display: grid; gap: 3px; }
+.dl-side { display: flex; gap: 6px; align-items: center; }
+.dl.soon .dl-main > .small:last-child { color: var(--amber); }
+.dl.expired .dl-main > .small:last-child { color: var(--red); }
+.dl-badge { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 6px; white-space: nowrap; }
+.dl-badge.ok { color: var(--green); background: rgba(52, 211, 153, 0.12); }
+.dl-badge.soon { color: var(--amber); background: var(--amber-bg); }
+.dl-badge.expired { color: var(--red); background: var(--red-bg); }
+.dl-badge.missing { color: var(--muted); background: var(--card-2); }
+.dl-mini { display: grid; gap: 10px; font-size: 15px; }
+.actions-row { margin: 14px 0 10px; }
+.btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+
 /* ---------- Plans ---------- */
 .shots { margin-top: 8px; }
 .card > .field { margin-top: 10px; }

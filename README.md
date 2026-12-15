@@ -18,14 +18,17 @@ Règles transverses :
 
 - Les items **bloquants** empêchent de passer à l'étape suivante tant qu'ils ne sont pas cochés ou justifiés (« N/A » avec motif, repris dans le compte rendu).
 - Les items liés aux drones de 800 g et plus (enregistrement du drone, signalement électronique) sont masqués pour le Mini 5 Pro et réapparaissent si la masse change.
-- Rappels sur l'accueil : échéance d'assurance, attestation A1/A3, firmware non vérifié depuis 30 jours, batteries très utilisées, absence de sauvegarde.
+- **Échéancier** : enregistrement d'exploitant AlphaTango, attestation A1/A3, assurance RC et échéances personnelles, avec leur statut (valide, bientôt, expirée). Alerte sur l'accueil 90 jours avant (45 pour l'assurance).
+- **Alertes dans le calendrier** : « Ajouter à mon calendrier » crée un fichier `.ics` avec un événement par échéance et des alarmes avant, pour être prévenu même app fermée (iPhone, iPad, Outlook).
+- Autres rappels sur l'accueil : firmware non vérifié depuis 30 jours, batteries très utilisées, absence de sauvegarde.
 
 ## Sauvegarde (Dropbox)
 
 Les données restent sur l'appareil (stockage du navigateur). Dans **Réglages > Sauvegarde** :
 
 - **Exporter** crée un fichier `drone-checklist-sauvegarde-AAAA-MM-JJ.json`. Sur iPhone et iPad, la feuille de partage permet « Enregistrer dans Fichiers » puis le dossier Dropbox. Sur PC, déplacer le fichier téléchargé dans Dropbox.
-- **Importer** remplace les données de l'appareil par celles d'un fichier, pour passer du PC à l'iPhone par exemple.
+- **Importer** une sauvegarde complète remplace les données de l'appareil, pour passer du PC à l'iPhone par exemple.
+- **Importer** un fichier de profil (`"kind": "profil"`) met seulement à jour le profil pilote (numéros, dates de validité) sans toucher aux sorties ni à la flotte. Ce fichier personnel reste dans Dropbox, jamais dans ce dépôt public.
 
 Pas de synchronisation automatique dans cette version. Les justificatifs officiels ne sont jamais copiés dans l'app : le profil indique seulement le dossier Dropbox où ils se trouvent.
 
