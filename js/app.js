@@ -717,6 +717,7 @@ function logsBlock(o) {
         <strong>Vol ${i + 1} · ${esc(fmtTime(l.takeoffAt))} · ${fmtMinutes(l.durationMs)}</strong>
         <span class="small">Hauteur max ${l.maxHeightM}\u00a0m${over ? ` <em class="bad-txt">au-dessus de la limite conseillée (${limit}\u00a0m)</em>` : ''} · distance max ${l.maxDistanceM}\u00a0m · vitesse max ${l.maxSpeedKmh}\u00a0km/h</span>
         <span class="small muted">Batterie ${l.batteryStart ?? '?'} → ${l.batteryEnd ?? '?'}\u00a0%${l.maxBatteryTempC != null ? ` · ${l.maxBatteryTempC}\u00a0°C max` : ''}${l.photos ? ` · ${l.photos} photo${l.photos > 1 ? 's' : ''}` : ''}${l.videoMs ? ` · ${fmtMinutes(l.videoMs)} de vidéo` : ''} · source AirData</span>
+        ${l.heightLimitSetM != null ? `<span class="small">Limite réglée dans DJI Fly : ${l.heightLimitSetM}\u00a0m${l.heightLimitSetM > limit ? ` <em class="bad-txt">supérieure à la limite conseillée (${limit}\u00a0m) : à baisser</em>` : ' ✓'}${l.rthHeightM != null ? ` · retour auto à ${l.rthHeightM}\u00a0m` : ''}</span>` : ''}
         ${l.messages && l.messages.length ? `<span class="small muted">Messages : ${esc(l.messages.slice(0, 4).join(' · '))}</span>` : ''}
       </div>
     </div>`;

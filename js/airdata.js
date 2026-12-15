@@ -135,8 +135,15 @@ export function parseAirdata(text, fileName = '') {
   const step = Math.max(1, Math.ceil(track.length / 150));
   const light = track.filter((_, k) => k % step === 0).map(([a, b]) => [Math.round(a * 1e6) / 1e6, Math.round(b * 1e6) / 1e6]);
 
+  // Réglages lus dans les messages DJI : hauteur max et altitude de retour auto.
+  const all = [...messages].join(' ');
+  const mHeight = all.match(/Maximum Flight Altitude to (\d+)\s*m/i);
+  const mRth = all.match(/Return-To-Home altitude to (\d+)\s*m/i);
+
   return {
     source: 'AirData',
+    heightLimitSetM: mHeight ? Number(mHeight[1]) : null,
+    rthHeightM: mRth ? Number(mRth[1]) : null,
     file: fileName,
     takeoffAt: takeoffAt ? takeoffAt.toISOString() : '',
     durationMs: Math.max(0, Math.round(durationMs)),
@@ -150,7 +157,7 @@ export function parseAirdata(text, fileName = '') {
     videoMs: Math.round(videoMs),
     takeoff,
     track: light,
-    messages: [...messages].slice(0, 12),
+    messages: [...messages].filter((m) => !/^Flying over|^En vol$/i.test(m)).slice(0, 12),
   };
 }
 
