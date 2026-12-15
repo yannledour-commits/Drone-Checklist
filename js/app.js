@@ -287,6 +287,7 @@ function stepFooter(o, phase, steps, i) {
 
 // ---------- Blocs d'outils des étapes ----------
 
+let appVersion = '';
 let placeResults = null;
 let busy = '';
 
@@ -313,7 +314,7 @@ function panelPlace(o) {
   const r = o.relief;
   const results = placeResults ? (placeResults.length
     ? `<div class="results">${placeResults.map((p, k) => `<button class="result" data-action="pick-place" data-idx="${k}"><strong>${esc(p.name)}</strong><span class="muted small">${esc(p.detail)}${p.elevation != null ? ` · ${Math.round(p.elevation)} m` : ''}</span></button>`).join('')}</div>`
-    : '<p class="muted">Aucun lieu trouvé. Essayez le nom de la commune.</p>') : '';
+    : `<p class="muted">Aucun lieu trouvé pour « ${esc(o.place || '')} ». Tapez le nom de la commune${loc ? ', ou gardez le lieu ci-dessous' : ''}.</p>`) : '';
   return `<div class="card panel">
     <form class="search-row" data-form="place-search">
       <input id="place-q" type="search" placeholder="Commune, site, lieu-dit…" value="${esc(o.place || '')}" aria-label="Rechercher un lieu">
@@ -330,7 +331,8 @@ function panelPlace(o) {
         ${r || o.zones ? stat('Limite de hauteur conseillée', `${recommendedHeight(r, o.zones).value}\u00a0m`, recommendedHeight(r, o.zones).value < 120 ? 'warn' : 'ok') : ''}
       </div>
       ${zoneBlock(o.zones, r)}
-      ${!o.zones && busy !== 'place' ? `<p class="warn-line">${icon('alert')} Zone réglementaire non vérifiée (pas de réseau ?). <button class="btn ghost small" data-action="zones-refresh">Réessayer</button></p>` : ''}
+      ${busy === 'zones' ? '<p class="muted">Vérification de la zone réglementaire…</p>' : ''}
+      ${!o.zones && busy !== 'place' && busy !== 'zones' ? `<p class="warn-line">${icon('alert')} Zone réglementaire non vérifiée (pas de réseau ?). <button class="btn ghost small" data-action="zones-refresh">Réessayer</button></p>` : ''}
       ${r ? `<p class="muted small">Les 120\u00a0m se mesurent depuis le sol sous le drone. Si vous décollez d’ici et survolez le point le plus bas (${Math.max(0, r.drop)}\u00a0m plus bas), le relief seul impose ${r.heightLimit}\u00a0m. Relief estimé par satellite, à confirmer sur place.</p>` : busy === 'place' ? '<p class="muted">Calcul du relief…</p>' : ''}
       <div class="row gap wrap">
         <a class="btn ghost" href="${esc(geoportailUrl(loc.lat, loc.lon))}" target="_blank" rel="noopener">${icon('link')} Restrictions drones (Géoportail)</a>
@@ -673,7 +675,7 @@ function viewSettings() {
   const p = st.pilot;
   const field = (f, label, type = 'text', ph = '') => `<label class="field"><span>${label}</span><input type="${type}" data-scope="pilot" data-field="${f}" value="${esc(p[f] || '')}" placeholder="${esc(ph)}"></label>`;
   const custom = st.customItems;
-  return `<header class="page-head"><h1>Réglages</h1></header>
+  return `<header class="page-head"><h1>Réglages</h1><p class="muted small">Version de l’app : <span id="app-version">${esc(appVersion || '…')}</span> · <button class="linkish" data-action="force-update">Rechercher une mise à jour</button></p></header>
     <div class="cols">
     <section class="card form">
       <h3>Profil pilote</h3>
@@ -812,6 +814,21 @@ function route() {
   view.classList.toggle('only-todo', onlyTodo);
   setupChrono();
   autoSearchPlace();
+  autoZones();
+}
+
+// Sorties créées avant le relevé des zones : on interroge la carte officielle toute seule.
+const zonesTried = new Set();
+function autoZones() {
+  const o = currentRouteOuting();
+  if (!location.hash.startsWith('#/sortie/') || !o || !o.location || o.zones || zonesTried.has(o.id) || busy || !navigator.onLine) return;
+  zonesTried.add(o.id);
+  busy = 'zones'; rerender();
+  fetchZones(o.location.lat, o.location.lon).then((z) => {
+    busy = '';
+    update(() => { o.zones = z; });
+    toast(`Zone vérifiée : ${recommendedHeight(o.relief, z).value} m max`, 'ok');
+  }).catch(() => { busy = ''; rerender(); });
 }
 
 // À la première ouverture de l'étape Lieu, on cherche tout seul le nom saisi à la création.
@@ -940,6 +957,14 @@ const actions = {
   transport(el) {
     const o = currentRouteOuting();
     update((st) => { o.transport = el.dataset.value; st.settings.defaultTransport = el.dataset.value; });
+  },
+  async 'force-update'() {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) await reg.update();
+      for (const k of await caches.keys()) await caches.delete(k);
+    } catch (e) { /* rien */ }
+    location.reload();
   },
   async 'zones-refresh'() {
     const o = currentRouteOuting();
@@ -1278,8 +1303,32 @@ route();
 requestPersistence();
 
 // Mode hors ligne : service worker (ignoré si ouvert en file://).
+// Mise à jour de l'app : on vérifie au lancement et à chaque retour sur l'app.
+// Quand une nouvelle version prend la main, un bandeau propose de recharger.
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service worker non installé', e));
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    setInterval(check, 30 * 60 * 1000);
+  }).catch((e) => console.warn('Service worker non installé', e));
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController) showUpdateBanner();
+  });
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data && e.data.version) { appVersion = e.data.version; const el = document.getElementById('app-version'); if (el) el.textContent = appVersion; }
+  });
+  navigator.serviceWorker.ready.then((reg) => reg.active && reg.active.postMessage('version')).catch(() => {});
+}
+
+function showUpdateBanner() {
+  if (document.querySelector('.update-banner')) return;
+  const b = document.createElement('div');
+  b.className = 'update-banner';
+  b.setAttribute('role', 'alert');
+  b.innerHTML = '<span>Nouvelle version de l’app disponible.</span><button class="btn primary small" type="button">Recharger</button>';
+  b.querySelector('button').addEventListener('click', () => location.reload());
+  document.body.appendChild(b);
 }
 
 // Pour les tests manuels dans la console.
