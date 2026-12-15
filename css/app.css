@@ -569,3 +569,12 @@ table.rep td:last-child { text-align: right; color: var(--muted); padding-left: 
 .tile-group { margin: 6px 0 18px; }
 .group-title { display: flex; justify-content: space-between; align-items: center; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 15px; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
 .tile-group.all-done .group-title span:first-child { color: var(--green); }
+
+/* Vols importés d'AirData */
+.log-row { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+.log-txt { display: grid; gap: 3px; }
+.trace { width: 84px; height: 84px; flex: none; border-radius: 10px; background: var(--card-2); }
+.trace polyline { fill: none; stroke: #ff7a3d; stroke-width: 1.6; stroke-linejoin: round; }
+.trace circle { fill: #34d399; }
+.bad-txt { color: var(--red); font-style: normal; font-weight: 700; }
+@media print { .trace { background: none; border: 1px solid #ccc; } .trace polyline { stroke: #c2410c; } }

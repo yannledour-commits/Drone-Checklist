@@ -10,6 +10,7 @@ import {
 } from './rules.js';
 import { exportBackup, getState, importBackup, persist, requestPersistence, resetAll, saveFile, subscribe, uid, update } from './store.js';
 import { mapBase, mountMap, setBase } from './map.js';
+import { localDay, matchOuting, parseAirdata, sameLog } from './airdata.js';
 import { ask, esc, fmtDate, fmtLongDate, fmtTime, icon, toast, today } from './ui.js';
 
 const view = document.getElementById('view');
@@ -222,7 +223,7 @@ function viewHome() {
 function viewOutings() {
   const st = S();
   const open = st.outings.filter((o) => o.phase !== 'done').sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-  const done = st.outings.filter((o) => o.phase === 'done').sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const done = st.outings.filter((o) => o.phase === 'done' || (o.logs || []).length).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const row = (o) => `<a class="card outing-row" href="${o.phase === 'done' ? `#/carnet/${o.id}` : phaseHref(o, o.phase)}">
       <div class="row between"><strong>${esc(o.place || 'Lieu à préciser')}</strong><span class="muted small">${esc(fmtDate(o.date))}</span></div>
       <span class="muted small">${esc(o.purpose || '')}</span>
@@ -541,6 +542,10 @@ function panelSummary(o) {
       <a class="btn ghost small" href="#/carnet/${o.id}">Aperçu du compte rendu</a>
     </section>
     ${bats ? `<section class="card"><h3>Batteries mises à jour à la clôture</h3><div class="stack-s">${bats}</div></section>` : ''}
+    <section class="card">
+      <div class="row between wrap gap"><h3>Données de vol AirData</h3>${airdataButton(o.id)}</div>
+      ${(o.logs || []).length ? logsBlock(o) : '<p class="muted small">Après la synchronisation de DJI Fly avec AirData, importez ici le fichier CSV de chaque vol : durée, hauteur max, batterie et trace s’ajoutent au compte rendu.</p>'}
+    </section>
   </div>`;
 }
 
@@ -681,6 +686,43 @@ function viewFleet() {
     </div>`;
 }
 
+function airdataButton(outingId = '') {
+  return `<label class="btn ghost file-btn">${icon('upload')} Importer des vols AirData<input type="file" accept=".csv,text/csv" multiple data-action-change="airdata" ${outingId ? `data-outing="${esc(outingId)}"` : ''} hidden></label>`;
+}
+
+/** Petite carte de la trace du vol (SVG, sans fond). */
+function traceSvg(log) {
+  const t = log.track || [];
+  if (t.length < 2) return '';
+  const lats = t.map((p) => p[0]);
+  const lons = t.map((p) => p[1]);
+  const k = Math.cos((lats[0] * Math.PI) / 180);
+  const minX = Math.min(...lons) * k; const maxX = Math.max(...lons) * k;
+  const minY = Math.min(...lats); const maxY = Math.max(...lats);
+  const span = Math.max(maxX - minX, maxY - minY) || 1e-5;
+  const pt = ([la, lo]) => `${(((lo * k - minX) / span) * 100 + 5).toFixed(1)},${((1 - (la - minY) / span) * 100 + 5).toFixed(1)}`;
+  return `<svg class="trace" viewBox="0 0 110 110" role="img" aria-label="Trace du vol"><polyline points="${t.map(pt).join(' ')}" /><circle cx="${pt(t[0]).split(',')[0]}" cy="${pt(t[0]).split(',')[1]}" r="3" /></svg>`;
+}
+
+/** Détail des vols importés d'AirData, avec contrôle de la hauteur conseillée. */
+function logsBlock(o) {
+  const logs = o.logs || [];
+  if (!logs.length) return '';
+  const limit = o.location ? recommendedHeight(o.relief, o.zones).value : 120;
+  return logs.map((l, i) => {
+    const over = l.maxHeightM > limit + 1;
+    return `<div class="log-row">
+      ${traceSvg(l)}
+      <div class="log-txt">
+        <strong>Vol ${i + 1} · ${esc(fmtTime(l.takeoffAt))} · ${fmtMinutes(l.durationMs)}</strong>
+        <span class="small">Hauteur max ${l.maxHeightM}\u00a0m${over ? ` <em class="bad-txt">au-dessus de la limite conseillée (${limit}\u00a0m)</em>` : ''} · distance max ${l.maxDistanceM}\u00a0m · vitesse max ${l.maxSpeedKmh}\u00a0km/h</span>
+        <span class="small muted">Batterie ${l.batteryStart ?? '?'} → ${l.batteryEnd ?? '?'}\u00a0%${l.maxBatteryTempC != null ? ` · ${l.maxBatteryTempC}\u00a0°C max` : ''}${l.photos ? ` · ${l.photos} photo${l.photos > 1 ? 's' : ''}` : ''}${l.videoMs ? ` · ${fmtMinutes(l.videoMs)} de vidéo` : ''} · source AirData</span>
+        ${l.messages && l.messages.length ? `<span class="small muted">Messages : ${esc(l.messages.slice(0, 4).join(' · '))}</span>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
 function viewLogbook() {
   const st = S();
   const done = st.outings.filter((o) => o.phase === 'done').sort((a, b) => (b.date || '').localeCompare(a.date || ''));
@@ -690,7 +732,8 @@ function viewLogbook() {
     acc.ms += s.totalMs;
     return acc;
   }, { flights: 0, ms: 0 });
-  return `<header class="page-head"><h1>Carnet de vol</h1></header>
+  return `<header class="page-head"><div class="row between wrap gap"><h1>Carnet de vol</h1>${airdataButton()}</div>
+      <p class="muted small">Importez les fichiers CSV de vos vols AirData : chacun est rattaché à la sortie du même jour.</p></header>
     <section class="card"><div class="stats">
       <div><span class="muted small">Sorties</span><strong>${done.length}</strong></div>
       <div><span class="muted small">Vols</span><strong>${totals.flights}</strong></div>
@@ -734,7 +777,9 @@ function viewReport(o) {
       <p><strong>${sum.flights} vol${sum.flights > 1 ? 's' : ''} · ${fmtMinutes(sum.totalMs)} · ${sum.alerts} alerte${sum.alerts > 1 ? 's' : ''}</strong>${sum.shotsTotal ? ` · plans tournés ${sum.shotsDone}/${sum.shotsTotal}` : ''}</p>
       ${o.notes ? `<p>Notes : ${esc(o.notes)}</p>` : ''}
       <h3>Vols et événements</h3>
-      ${flights || '<p class="muted">Aucun vol enregistré.</p>'}
+      ${flights || ((o.logs || []).length ? '' : '<p class="muted">Aucun vol enregistré.</p>')}
+      ${(o.logs || []).length ? `<h3>Données de vol AirData</h3>${logsBlock(o)}` : ''}
+      <p class="no-print">${airdataButton(o.id)}</p>
       ${(o.shots || []).length ? `<h3>Plans</h3><ul>${o.shots.map((s) => `<li>${s.done ? '✓' : '○'} ${esc(s.label)}</li>`).join('')}</ul>` : ''}
       ${['prep', 'site', 'closing'].map(phaseBlock).join('')}
       <p class="muted small">Généré par Drone Checklist le ${esc(new Date().toLocaleString('fr-FR'))}${o.closedAt ? ` · sortie clôturée le ${esc(new Date(o.closedAt).toLocaleString('fr-FR'))}` : ''}.</p>
@@ -1309,6 +1354,12 @@ document.addEventListener('click', (e) => {
 // Champs de saisie : enregistrés à chaque modification.
 document.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.dataset.actionChange === 'airdata') {
+    const files = [...(el.files || [])];
+    el.value = '';
+    if (files.length) importAirdata(files, el.dataset.outing || '');
+    return;
+  }
   if (el.dataset.actionChange === 'import') {
     const file = el.files && el.files[0];
     if (!file) return;
@@ -1392,6 +1443,54 @@ document.addEventListener('submit', async (e) => {
   });
   location.hash = `#/sortie/${id}/prep`;
 });
+
+/**
+ * Import de vols AirData (un fichier CSV par vol). Chaque vol est rattaché à la sortie
+ * du même jour (la plus proche du décollage), ou à la sortie ouverte si on importe
+ * depuis son compte rendu ; sinon une sortie « vol importé » est créée dans le carnet.
+ */
+async function importAirdata(files, forcedOutingId) {
+  const logs = [];
+  const errors = [];
+  for (const f of files) {
+    try {
+      logs.push({ id: uid(), importedAt: new Date().toISOString(), ...parseAirdata(await f.text(), f.name) });
+    } catch (err) {
+      errors.push(`${f.name} : ${err.message}`);
+    }
+  }
+  let attached = 0;
+  let created = 0;
+  let dup = 0;
+  const createdIds = [];
+  update((st) => {
+    for (const log of logs) {
+      const all = st.outings.flatMap((o) => o.logs || []);
+      if (all.some((x) => sameLog(x, log))) { dup += 1; continue; }
+      let o = forcedOutingId ? st.outings.find((x) => x.id === forcedOutingId) : matchOuting(log, st.outings, distanceM);
+      if (!o) {
+        const day = log.takeoffAt ? localDay(log.takeoffAt) : today();
+        o = st.outings.find((x) => createdIds.includes(x.id) && x.date === day);
+        if (!o) {
+          o = { id: uid(), place: 'Vol importé d’AirData', date: day, purpose: '', droneId: st.drones[0]?.id || '', subcategory: 'A1', battery: '', shots: [], checks: {}, weather: {}, flights: [], logs: [], phase: 'done', imported: true,
+            location: { name: 'Décollage relevé par AirData', detail: 'Journal AirData', lat: log.takeoff.lat, lon: log.takeoff.lon }, createdAt: new Date().toISOString(), closedAt: new Date().toISOString() };
+          st.outings.push(o);
+          createdIds.push(o.id);
+          created += 1;
+        }
+      } else attached += 1;
+      (o.logs = o.logs || []).push(log);
+      o.logs.sort((x, y) => String(x.takeoffAt).localeCompare(String(y.takeoffAt)));
+    }
+  });
+  const parts = [];
+  if (logs.length - dup) parts.push(`${logs.length - dup} vol${logs.length - dup > 1 ? 's' : ''} importé${logs.length - dup > 1 ? 's' : ''}`);
+  if (attached) parts.push(`${attached} rattaché${attached > 1 ? 's' : ''} à une sortie`);
+  if (created) parts.push(`${created} nouvelle${created > 1 ? 's' : ''} sortie${created > 1 ? 's' : ''} dans le carnet`);
+  if (dup) parts.push(`${dup} déjà présent${dup > 1 ? 's' : ''}`);
+  if (parts.length) toast(parts.join(' · '), 'ok');
+  if (errors.length) toast(`Non importé : ${errors.join(' ; ')}`, 'warn');
+}
 
 subscribe(rerender);
 window.addEventListener('hashchange', route);
