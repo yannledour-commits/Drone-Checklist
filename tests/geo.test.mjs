@@ -1,7 +1,7 @@
 // Tests des données externes (fonctions pures) : npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { geoportailUrl, hoursForDay, parseZoneLimit, recommendedHeight, reliefPoints, reliefStats, sunForDay, weatherAt, windDir, windLevel, zoneSummary } from '../js/geo.js';
+import { distanceM, geoportailUrl, ignPlace, hoursForDay, parseZoneLimit, recommendedHeight, reliefPoints, reliefStats, sunForDay, weatherAt, windDir, windLevel, zoneSummary } from '../js/geo.js';
 import { sectionsFor } from '../js/rules.js';
 
 const forecast = {
@@ -95,4 +95,17 @@ test('zones officielles : lecture de la limite et hauteur conseillée (cas Lagor
   assert.deepEqual(recommendedHeight({ heightLimit: 109 }, z), { value: 30, by: 'zone' });
   assert.deepEqual(recommendedHeight({ heightLimit: 65 }, zoneSummary([], [])), { value: 65, by: 'relief' });
   assert.deepEqual(recommendedHeight(null, null), { value: 120, by: 'none' });
+});
+
+test('recherche IGN : monument et adresse précise, distance entre deux points', () => {
+  const poi = ignPlace({ geometry: { coordinates: [4.416035, 44.550253] }, properties: { _type: 'poi', name: ['Château de Vogüé'], category: ['château', "zone d'habitation"], city: ['Vogüé'], postcode: ['07200'] } });
+  assert.deepEqual(poi, { name: 'Château de Vogüé', detail: 'Château · Vogüé · 07200', lat: 44.550253, lon: 4.416035, kind: 'lieu' });
+  const adr = ignPlace({ geometry: { coordinates: [4.411421, 44.419338] }, properties: { _type: 'address', type: 'housenumber', label: '70 Allée du Cabaretou 07150 Lagorce' } });
+  assert.equal(adr.name, '70 Allée du Cabaretou 07150 Lagorce');
+  assert.equal(adr.detail, 'Adresse');
+  assert.equal(ignPlace({ geometry: { coordinates: [4.4, 44.4] }, properties: { _type: 'poi', name: ['Lagorce'], category: ['administratif'] } }).detail, 'Commune');
+  assert.equal(distanceM({ lat: 44.41937, lon: 4.41135 }, { lat: 44.41937, lon: 4.41135 }), 0);
+  const d = distanceM({ lat: 44.41937, lon: 4.41135 }, { lat: 44.419338, lon: 4.411421 });
+  assert.ok(d > 3 && d < 10, `distance ${d}`);
+  assert.ok(Math.abs(distanceM({ lat: 44, lon: 4 }, { lat: 45, lon: 4 }) - 111195) < 50);
 });

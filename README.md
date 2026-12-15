@@ -9,7 +9,7 @@ Un seul code pour **PC Windows, iPhone et iPad**. Mode sombre. Fonctionne **hors
 | Étape | Contenu |
 | --- | --- |
 | Configuration | Profil pilote (n° exploitant AlphaTango, attestation A1/A3, assurance RC, dossier des justificatifs dans Dropbox), drone, batteries et cycles, items de checklist personnels. |
-| 1. Préparation (chez soi, la veille) | Cinq étapes : **Lieu** (recherche ou GPS, altitude du sol, relief à 500 m et limite de hauteur conseillée, lien Géoportail « Restrictions drones » centré sur le lieu, itinéraire), **Météo** (prévision heure par heure : vent, rafales, vent à 120 m, pluie, température, lever et coucher du soleil), **Papiers**, **Matériel**, **Mission** et plans à tourner. |
+| 1. Préparation (chez soi, la veille) | Cinq étapes : **Lieu** (recherche d'une adresse précise, d'un monument ou d'une commune, point de décollage placé en touchant une carte photo aérienne ou plan avec les zones drones en couleur, ou GPS sur place ; altitude du sol, relief à 500 m et limite de hauteur conseillée, lien Géoportail « Restrictions drones » centré sur le lieu, itinéraire), **Météo** (prévision heure par heure : vent, rafales, vent à 120 m, pluie, température, lever et coucher du soleil), **Papiers**, **Matériel**, **Mission** et plans à tourner. |
 | 2. Sur site | Quatre étapes : **Batterie** (« Quelle batterie est montée ? » : avec la batterie Plus, le Mini 5 Pro perd la classe C0 et la checklist ajoute les conditions A3, bloquantes), **Environnement** avec la météo mesurée maintenant, **Drone** et réglages, **Caméra**. |
 | 3. En vol | Gros chrono, alerte sonore et vibration après N minutes, événements en un geste (vent fort, personne, signal faible, retour auto, plan tourné, note), journal horodaté, plusieurs vols par sortie, écran maintenu allumé. |
 | 4. Clôture | Après vol (dont « tout le matériel est rentré »), puis bilan (vols, temps, alertes, plans), mise à jour des cycles de batterie, compte rendu exportable en PDF, carnet de vol. |
@@ -18,9 +18,9 @@ Chaque phase a sa couleur (bleu, orange, rouge, violet) et se découpe en **éta
 
 **Liste de matériel adaptée** : on choisit voiture, vélo ou à pied (le choix est retenu). La liste ajoute alors ce qu'il faut : chargeur et câbles, prise allume-cigare 12 V, disque externe et ordinateur en voiture ; batterie externe, sac étanche, housse antichoc, eau et coupe-vent à vélo ; batterie externe, sac à dos, tapis de décollage, eau et coupe-vent à pied. Si la prévision annonce du froid (moins de 8 °C) ou de la pluie, elle ajoute batteries au chaud et gants, ou housse de pluie.
 
-**Hauteur max de la zone** : au choix du lieu, l'app interroge la carte officielle des restrictions drones (DGAC, diffusée par l'IGN sur Géoportail) au point de décollage et dans un rayon de 500 m. Elle affiche les zones trouvées (« Vol interdit », « Hauteur maximale de vol de 30 m »…) et conseille la hauteur la plus basse entre la zone et le relief. Le point bloquant « Hauteur max de la zone vérifiée » rappelle de la contrôler, et sur site le bouton « Vérifier ici (GPS) » refait la vérification à la position réelle.
+**Hauteur max de la zone** : au choix du lieu, l'app interroge la carte officielle des restrictions drones (DGAC, diffusée par l'IGN sur Géoportail) au point de décollage et dans un rayon de 500 m. Elle affiche les zones trouvées (« Vol interdit », « Hauteur maximale de vol de 30 m »…) et conseille la hauteur la plus basse entre la zone et le relief. Le point bloquant « Hauteur max de la zone vérifiée » rappelle de la contrôler, et sur site le bouton « Vérifier ici (GPS) » refait la vérification à la position réelle et indique l'écart avec le point prévu.
 
-**Données externes** (gratuites, sans compte) : Open-Meteo pour la recherche de lieu, l'altitude et la météo ; IGN (Géoplateforme) pour le nom de la commune à partir du GPS et pour la carte des zones ; Géoportail pour la carte des restrictions. Sans réseau, tout se saisit à la main et les données déjà chargées restent disponibles hors ligne. Le relief vient d'un modèle satellite : à confirmer sur place.
+**Données externes** (gratuites, sans compte) : Open-Meteo pour la recherche de lieu, l'altitude et la météo ; IGN (Géoplateforme) pour le nom de la commune à partir du GPS et pour la carte des zones ; Géoportail pour la carte des restrictions ; fonds de carte IGN (photo aérienne, plan) avec Leaflet, inclus dans `vendor/leaflet` (licence BSD). Sans réseau, tout se saisit à la main et les données déjà chargées restent disponibles hors ligne. Le relief vient d'un modèle satellite : à confirmer sur place.
 
 Règles transverses :
 
@@ -72,6 +72,7 @@ css/app.css             thème sombre, mise en page, impression PDF
 js/checklists.js        contenu des checklists par défaut (items, bloquants, conditions)
 js/rules.js             logique pure : conditions, progression, rappels, bilan (testée)
 js/geo.js               lieu, relief, météo : appels Open-Meteo et IGN, calculs testés
+js/map.js               carte du point de décollage (Leaflet, fonds IGN, calque des zones drones)
 js/store.js             stockage local, export et import de sauvegarde
 js/ui.js                icônes, dialogues, formats de date
 js/app.js               routeur et écrans

@@ -9,6 +9,7 @@ export const MAX_GUSTS_KMH = 38; // Mini 5 Pro : 10,7 m/s
 const OM = 'https://api.open-meteo.com/v1';
 const GEO = 'https://geocoding-api.open-meteo.com/v1/search';
 const IGN_REVERSE = 'https://data.geopf.fr/geocodage/reverse';
+const IGN_SEARCH = 'https://data.geopf.fr/geocodage/search';
 const IGN_WFS = 'https://data.geopf.fr/wfs/ows';
 const ZONES_LAYER = 'TRANSPORTS.DRONES.RESTRICTIONS:carte_restriction_drones_lf';
 export const ZONE_SOURCE = 'Carte officielle des restrictions drones (DGAC, diffusée par l’IGN / Géoportail)';
@@ -190,16 +191,56 @@ async function getJson(url) {
   return r.json();
 }
 
+/** Résultat de la recherche IGN (adresse précise ou lieu-dit, monument, site…). */
+export function ignPlace(f) {
+  const p = f.properties || {};
+  const [lon, lat] = (f.geometry && f.geometry.coordinates) || [];
+  const first = (v) => (Array.isArray(v) ? v[0] : v) || '';
+  if (p._type === 'poi') {
+    const cat = first(p.category);
+    const label = cat === 'administratif' ? 'Commune' : cat && cat.charAt(0).toUpperCase() + cat.slice(1);
+    return { name: first(p.name) || p.toponym || '', detail: [label, first(p.city), first(p.postcode)].filter(Boolean).join(' · '), lat, lon, kind: 'lieu' };
+  }
+  return { name: p.label || p.name || '', detail: p.type === 'municipality' ? 'Commune' : p.type === 'street' ? 'Rue' : 'Adresse', lat, lon, kind: 'adresse' };
+}
+
+/**
+ * Recherche d'un lieu : adresses précises et lieux nommés (château, église, site…)
+ * avec la Géoplateforme IGN ; les communes du monde entier avec Open-Meteo en secours.
+ */
 export async function searchPlaces(query) {
-  const url = `${GEO}?name=${encodeURIComponent(query)}&count=6&language=fr&format=json`;
-  const data = await getJson(url);
-  return (data.results || []).map((r) => ({
-    name: r.name,
-    detail: [r.admin2, r.admin1, r.country_code !== 'FR' ? r.country : ''].filter(Boolean).join(', '),
-    lat: r.latitude,
-    lon: r.longitude,
-    elevation: r.elevation,
-  }));
+  const out = [];
+  try {
+    const data = await getJson(`${IGN_SEARCH}?q=${encodeURIComponent(query)}&index=address,poi&limit=8`);
+    const seen = new Set();
+    for (const f of data.features || []) {
+      const p = ignPlace(f);
+      const k = `${p.name}|${p.detail}`;
+      if (!p.name || p.lat == null || seen.has(k)) continue;
+      seen.add(k);
+      out.push(p);
+    }
+  } catch (e) { /* on tente Open-Meteo */ }
+  if (out.length >= 3) return out.slice(0, 8);
+  try {
+    const data = await getJson(`${GEO}?name=${encodeURIComponent(query)}&count=6&language=fr&format=json`);
+    for (const r of data.results || []) {
+      out.push({ name: r.name, detail: [r.admin2, r.admin1, r.country_code !== 'FR' ? r.country : ''].filter(Boolean).join(', '), lat: r.latitude, lon: r.longitude, elevation: r.elevation, kind: 'commune' });
+    }
+  } catch (e) {
+    if (!out.length) throw e;
+  }
+  return out.slice(0, 8);
+}
+
+/** Distance en mètres entre deux points (formule de haversine). */
+export function distanceM(a, b) {
+  const R = 6371000;
+  const rad = (d) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLon = rad(b.lon - a.lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(h)));
 }
 
 export async function reverseName(lat, lon) {
