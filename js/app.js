@@ -687,7 +687,7 @@ function viewFleet() {
 }
 
 function airdataButton(outingId = '') {
-  return `<label class="btn ghost file-btn">${icon('upload')} Importer des vols AirData<input type="file" accept=".csv,text/csv" multiple data-action-change="airdata" ${outingId ? `data-outing="${esc(outingId)}"` : ''} hidden></label>`;
+  return `<span class="row gap wrap"><a class="btn ghost" href="https://app.airdata.com/" target="_blank" rel="noopener">${icon('link')} Mes vols sur AirData</a><label class="btn ghost file-btn">${icon('upload')} Importer des vols AirData<input type="file" accept=".csv,text/csv" multiple data-action-change="airdata" ${outingId ? `data-outing="${esc(outingId)}"` : ''} hidden></label></span>`;
 }
 
 /** Petite carte de la trace du vol (SVG, sans fond). */
