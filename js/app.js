@@ -43,32 +43,56 @@ function stepLabels(o) {
   return `<div class="step-labels">${PHASES.map((p, i) => `<span class="${i === reached ? 'on' : ''}">${p.short}</span>`).join('')}</div>`;
 }
 
-function itemRow(o, it) {
+// Une tuile = un point de checklist. Un toucher : à faire ⇄ fait.
+// Gris = à faire, vert = fait, hachuré = non applicable (avec motif).
+function itemTile(o, it) {
   const c = (o.checks && o.checks[it.id]) || {};
-  const done = isDone(o, it.id);
-  const na = c.na && c.reason;
-  return `<div class="item ${done ? 'done' : ''} ${na ? 'na' : ''}">
-    <button class="item-main" data-action="toggle" data-item="${esc(it.id)}" aria-pressed="${c.checked ? 'true' : 'false'}">
-      <span class="box">${c.checked ? icon('check') : na ? '<b>–</b>' : ''}</span>
-      <span class="item-text">
-        <span class="label">${esc(it.label)}${it.blocking ? ' <span class="tag block">Bloquant</span>' : ''}</span>
-        ${it.help ? `<span class="help">${esc(it.help)}</span>` : ''}
-        ${na ? `<span class="help reason">Non applicable : ${esc(c.reason)}</span>` : ''}
+  const na = Boolean(c.na && c.reason);
+  const state = c.checked ? 'done' : na ? 'na' : 'todo';
+  const stateLabel = { done: 'Fait', na: 'Non applicable', todo: 'À faire' }[state];
+  return `<div class="tile ${state}${it.blocking ? ' blocking' : ''}">
+    <button class="tile-main" data-action="toggle" data-item="${esc(it.id)}" aria-pressed="${c.checked ? 'true' : 'false'}">
+      <span class="tile-top">
+        <span class="tile-state">${state === 'done' ? icon('check') : state === 'na' ? '<b>N/A</b>' : ''}</span>
+        <span class="tile-status">${stateLabel}</span>
+        ${it.blocking && state === 'todo' ? '<span class="tag block">Bloquant</span>' : ''}
       </span>
+      <span class="tile-label">${esc(it.label)}</span>
+      ${na ? `<span class="tile-help">${esc(c.reason)}</span>` : it.help && state === 'todo' ? `<span class="tile-help">${esc(it.help)}</span>` : ''}
+      ${c.checked && c.at ? `<span class="tile-help">${esc(fmtTime(c.at))}</span>` : ''}
     </button>
-    <div class="item-side">
+    <div class="tile-tools">
       ${it.link ? `<a class="mini" href="${esc(LINKS[it.link])}" target="_blank" rel="noopener" aria-label="Ouvrir le lien">${icon('link')}</a>` : ''}
-      ${!c.checked ? `<button class="mini" data-action="na" data-item="${esc(it.id)}" aria-label="Non applicable">N/A</button>` : ''}
+      ${state === 'todo' ? `<button class="mini" data-action="na" data-item="${esc(it.id)}" aria-label="Non applicable">N/A</button>` : ''}
     </div>
   </div>`;
 }
 
-function sectionCard(o, s, extra = '') {
-  return `<section class="card">
-    <h3>${esc(s.title)}</h3>
+function sectionTiles(o, s, extra = '') {
+  const done = s.items.filter((it) => isDone(o, it.id)).length;
+  const all = done === s.items.length && s.items.length > 0;
+  return `<section class="tile-section${all ? ' all-done' : ''}">
+    <h3><span>${esc(s.title)}</span><span class="sec-count ${all ? 'ok' : ''}">${all ? icon('check') : ''}${done}/${s.items.length}</span></h3>
     ${extra}
-    ${s.items.map((it) => itemRow(o, it)).join('')}
+    <div class="tiles">${s.items.map((it) => itemTile(o, it)).join('')}</div>
   </section>`;
+}
+
+// Compteur en temps réel en haut de la page : faits, restants, bloquants.
+let onlyTodo = false;
+function tally(o, phase) {
+  const prog = phaseProgress(phase, droneById(o.droneId), o, S().customItems);
+  const left = prog.total - prog.done;
+  const pct = prog.total ? Math.round((prog.done / prog.total) * 100) : 0;
+  const n = prog.blockingCount;
+  return `<div class="tally ${left === 0 ? 'complete' : ''}">
+    <div class="tally-nums">
+      <span class="tally-big"><strong>${prog.done}</strong>/${prog.total}</span>
+      <span class="tally-txt">${left === 0 ? 'Tout est fait' : `${left} restant${left > 1 ? 's' : ''}`}${n ? ` · <em>${n} bloquant${n > 1 ? 's' : ''}</em>` : ''}</span>
+      <button class="chip-btn ${onlyTodo ? 'on' : ''}" data-action="only-todo" aria-pressed="${onlyTodo}">${onlyTodo ? 'Tout afficher' : 'Reste à faire'}</button>
+    </div>
+    <div class="tally-bar"><span style="width:${pct}%"></span></div>
+  </div>`;
 }
 
 function phaseHeader(o, phase, backHref, backLabel) {
@@ -79,7 +103,8 @@ function phaseHeader(o, phase, backHref, backLabel) {
     <p class="eyebrow">Étape ${idx} sur 4 · ${esc(fmtDate(o.date))} · ${esc(o.place || 'Lieu à préciser')}</p>
     <h1>${esc(title)}</h1>
     ${progressBar(o, phase)}
-  </header>`;
+  </header>
+  ${tally(o, phase)}`;
 }
 
 function emptyState(text, actionHtml = '') {
@@ -209,23 +234,26 @@ function viewPrep(o) {
       ${shotList(o, true)}
     </section>`;
 
-  const body = sections.map((s) => sectionCard(o, s, s.weather ? weatherExtra : '')).join('');
+  const body = sections.map((s) => sectionTiles(o, s, s.weather ? weatherExtra : '')).join('');
   return `${phaseHeader(o, 'prep', '#/', 'Accueil')}
-    <div class="cols">${mission}${body}</div>
+    <div class="tile-page">${body}</div>
+    <h2 class="sec">Détails de la sortie</h2>
+    <div class="cols">${mission}</div>
     ${phaseFooter(o, 'prep', 'Passer à « Sur site »')}`;
 }
 
 function shotList(o, editable) {
   const shots = o.shots || [];
-  return `<div class="shots">
-    ${shots.map((s) => `<div class="item ${s.done ? 'done' : ''}">
-      <button class="item-main" data-action="shot" data-shot="${esc(s.id)}" aria-pressed="${s.done ? 'true' : 'false'}">
-        <span class="box">${s.done ? icon('check') : ''}</span><span class="item-text"><span class="label">${esc(s.label)}</span></span>
+  return `<div class="tiles shots">
+    ${shots.map((sh) => `<div class="tile ${sh.done ? 'done' : 'todo'}">
+      <button class="tile-main" data-action="shot" data-shot="${esc(sh.id)}" aria-pressed="${sh.done ? 'true' : 'false'}">
+        <span class="tile-top"><span class="tile-state">${sh.done ? icon('check') : ''}</span><span class="tile-status">${sh.done ? 'Tourné' : 'À tourner'}</span></span>
+        <span class="tile-label">${esc(sh.label)}</span>
       </button>
-      ${editable ? `<div class="item-side"><button class="mini" data-action="del-shot" data-shot="${esc(s.id)}" aria-label="Supprimer le plan">${icon('trash')}</button></div>` : ''}
+      ${editable ? `<div class="tile-tools"><button class="mini" data-action="del-shot" data-shot="${esc(sh.id)}" aria-label="Supprimer le plan">${icon('trash')}</button></div>` : ''}
     </div>`).join('')}
-    ${editable ? `<button class="btn ghost small" data-action="add-shot">${icon('plus')} Ajouter un plan</button>` : ''}
-  </div>`;
+  </div>
+  ${editable ? `<button class="btn ghost small" data-action="add-shot">${icon('plus')} Ajouter un plan</button>` : ''}`;
 }
 
 function phaseFooter(o, phase, nextLabel) {
@@ -258,7 +286,8 @@ function viewSite(o) {
       ${lost ? `<p class="warn-line">${icon('alert')} Batterie Plus : vol en conditions A3. Aucune personne survolée, 150 m des zones habitées, formation A1/A3 obligatoire.</p>` : ''}
     </section>`;
   return `${phaseHeader(o, 'site', phaseHref(o, 'prep'), 'Préparation')}
-    <div class="cols">${batteryQ}${sections.map((s) => sectionCard(o, s)).join('')}</div>
+    ${batteryQ}
+    <div class="tile-page">${sections.map((s) => sectionTiles(o, s)).join('')}</div>
     ${phaseFooter(o, 'site', 'Prêt à décoller')}`;
 }
 
@@ -337,6 +366,7 @@ function viewClosing(o) {
   }).join('');
   const n = prog.blockingCount;
   return `${phaseHeader(o, 'closing', '#/', 'Accueil')}
+    <div class="tile-page">${sections.map((s) => sectionTiles(o, s)).join('')}</div>
     <div class="cols">
       <section class="card">
         <h3>Bilan</h3>
@@ -348,7 +378,6 @@ function viewClosing(o) {
         ${sum.shotsTotal ? `<p class="muted small">Plans tournés : ${sum.shotsDone} sur ${sum.shotsTotal}</p>` : ''}
         <label class="field"><span>Notes de fin de sortie</span><textarea rows="2" data-scope="outing" data-field="notes">${esc(o.notes || '')}</textarea></label>
       </section>
-      ${sections.map((s) => sectionCard(o, s)).join('')}
       ${bats ? `<section class="card"><h3>Batteries mises à jour à la clôture</h3><div class="stack-s">${bats}</div></section>` : ''}
     </div>
     <footer class="sticky-foot">
@@ -594,6 +623,7 @@ function route() {
 
   document.querySelectorAll('[data-nav]').forEach((el) => el.classList.toggle('active', el.dataset.nav === nav));
   document.body.classList.toggle('has-foot', Boolean(view.querySelector('.sticky-foot')));
+  view.classList.toggle('only-todo', onlyTodo);
   setupChrono();
 }
 
@@ -669,7 +699,12 @@ function currentRouteOuting() {
 }
 
 const actions = {
+  'only-todo'() {
+    onlyTodo = !onlyTodo;
+    rerender();
+  },
   toggle(el) {
+    if (navigator.vibrate) navigator.vibrate(15);
     const o = currentRouteOuting();
     const id = el.dataset.item;
     update(() => {
@@ -710,8 +745,12 @@ const actions = {
   },
   advance(el) {
     if (el.getAttribute('aria-disabled') === 'true') {
-      const first = view.querySelector('.item:not(.done) .tag.block, .question.pending');
-      if (first) first.closest('.item, .question').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const first = view.querySelector('.question.pending, .tile.todo.blocking');
+      if (first) {
+        first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        first.classList.add('flash');
+        setTimeout(() => first.classList.remove('flash'), 1200);
+      }
       toast('Réglez d’abord les points bloquants', 'warn');
       return;
     }
