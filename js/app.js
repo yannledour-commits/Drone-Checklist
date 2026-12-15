@@ -371,7 +371,10 @@ function attachMap() {
     point: o.location ? { lat: o.location.lat, lon: o.location.lon } : null,
     pending: pend,
     onPick: (lat, lon) => { pendingPoint = { id: o.id, lat, lon }; rerender(); },
-  }).catch(() => { slot.innerHTML = '<p class="muted small">Carte indisponible sans réseau. La recherche et le GPS restent possibles.</p>'; });
+  }).catch((e) => {
+    console.error('Carte', e);
+    slot.innerHTML = `<p class="warn-line">${icon('alert')} Carte indisponible : ${esc(e && e.message ? e.message : String(e))}. La recherche et le GPS restent possibles. <button class="btn ghost small" data-action="map-retry">Réessayer</button></p>`;
+  });
 }
 
 /** Fixe le point de décollage, puis relève relief, zone et météo. */
@@ -990,6 +993,9 @@ const actions = {
     const name = (await reverseName(p.lat, p.lon)) || `Point ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`;
     busy = '';
     setTakeoff(o, { name, detail: 'Point choisi sur la carte', lat: p.lat, lon: p.lon });
+  },
+  'map-retry'() {
+    rerender();
   },
   'map-cancel'() {
     pendingPoint = null;
