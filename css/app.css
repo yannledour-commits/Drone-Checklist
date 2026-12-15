@@ -148,14 +148,100 @@ a.card:hover { text-decoration: none; border-color: #36424f; }
 .mini:hover { color: var(--text); border-color: #3a4756; text-decoration: none; }
 .mini .ic { width: 18px; height: 18px; }
 
-/* ---------- Checklist en tuiles ---------- */
-.tally {
-  position: sticky; top: 0; z-index: 12; margin: 0 -16px 14px; padding: calc(10px + var(--safe-t)) 16px 12px;
-  background: rgba(10, 15, 20, 0.94); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line);
+/* ---------- Phases et étapes ---------- */
+body { --phase: var(--orange); }
+body[data-phase="prep"] { --phase: #60a5fa; }
+body[data-phase="site"] { --phase: #ff7a3d; }
+body[data-phase="flight"] { --phase: #f87171; }
+body[data-phase="closing"] { --phase: #a78bfa; }
+.phase-head { display: grid; gap: 8px; margin: 4px 0 10px; }
+.phase-band {
+  display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 16px;
+  background: color-mix(in srgb, var(--phase) 16%, var(--card)); border: 1px solid color-mix(in srgb, var(--phase) 45%, transparent);
 }
+.phase-band h1 { font-size: 26px; }
+.phase-band .eyebrow { color: color-mix(in srgb, var(--phase) 70%, white); font-weight: 650; }
+.phase-num {
+  flex: none; width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center;
+  background: var(--phase); color: #0a0f14; font-size: 24px; font-weight: 800;
+}
+.phase-sticky {
+  position: sticky; top: 0; z-index: 12; margin: 0 -16px 14px; padding: calc(8px + var(--safe-t)) 16px 10px;
+  background: rgba(10, 15, 20, 0.95); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line);
+}
+.step-tabs { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.step-tabs::-webkit-scrollbar { display: none; }
+.step-tab {
+  flex: 1 0 auto; min-width: 104px; display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 8px; min-height: 54px;
+  border-radius: 14px; background: var(--card); border: 2px solid var(--line); color: var(--text);
+}
+.step-tab:hover { text-decoration: none; }
+.st-num {
+  flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--card-2); font-weight: 800; font-size: 15px;
+}
+.st-num .ic { width: 18px; height: 18px; stroke-width: 3; }
+.st-text { display: grid; line-height: 1.15; }
+.st-title { font-weight: 700; font-size: 15px; white-space: nowrap; }
+.st-count { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.step-tab.done { border-color: color-mix(in srgb, var(--green) 55%, transparent); }
+.step-tab.done .st-num { background: var(--green); color: var(--green-ink); }
+.step-tab.blocked .st-count { color: var(--red); }
+.step-tab.current { border-color: var(--phase); background: color-mix(in srgb, var(--phase) 14%, var(--card)); }
+.step-tab.current .st-num { background: var(--phase); color: #0a0f14; }
+.step-page { display: grid; gap: 14px; margin-bottom: 20px; }
+.step-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.step-title h2 { font-size: 24px; flex: 1; }
+.step-title > .muted { width: 100%; font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: color-mix(in srgb, var(--phase) 70%, white); font-weight: 700; }
+.nav-btn { min-height: 56px; font-size: 17px; }
+.sticky-foot .row.gap > .btn.ghost.nav-btn { flex: 0 1 auto; }
+.sticky-foot .row.gap > .grow { flex: 1; }
+
+/* Blocs d'outils */
+.panel { display: grid; gap: 12px; }
+.search-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.search-row input { flex: 1 1 220px; min-height: 48px; font-size: 17px; }
+.results { display: grid; gap: 6px; }
+.result {
+  display: grid; text-align: left; gap: 2px; padding: 12px 14px; border-radius: 12px; min-height: 52px;
+  background: var(--card-2); border: 1px solid var(--line); cursor: pointer;
+}
+.result:hover { border-color: var(--phase); }
+.loc { display: grid; gap: 10px; }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.stat { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--card-2); border: 1px solid var(--line); }
+.stat span { font-size: 12px; color: var(--muted); }
+.stat strong { font-size: 19px; }
+.stat.ok { border-color: rgba(52, 211, 153, 0.4); }
+.stat.ok strong { color: var(--green); }
+.stat.warn { border-color: #6b4a10; background: var(--amber-bg); }
+.stat.warn strong { color: var(--amber); }
+.stat.bad { border-color: #6b2228; background: var(--red-bg); }
+.stat.bad strong { color: var(--red); }
+.hours { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.hour {
+  flex: none; width: 70px; display: grid; justify-items: center; gap: 1px; padding: 8px 4px; border-radius: 12px;
+  background: var(--card-2); border: 2px solid var(--line); cursor: pointer;
+}
+.hour .h { font-size: 13px; font-weight: 700; }
+.hour strong { font-size: 20px; }
+.hour .u { font-size: 10px; color: var(--muted); }
+.hour.ok strong { color: var(--green); }
+.hour.watch strong { color: var(--amber); }
+.hour.bad strong { color: var(--red); }
+.hour.on { border-color: var(--phase); background: color-mix(in srgb, var(--phase) 18%, var(--card)); }
+.field.inline { grid-auto-flow: column; align-items: center; gap: 10px; }
+.field.inline select { width: auto; min-width: 100px; }
+details.manual summary { cursor: pointer; color: var(--muted); font-size: 14px; min-height: 32px; }
+.choice.three { grid-template-columns: repeat(3, 1fr); }
+.choice.three .opt-card { min-height: 60px; grid-template-columns: auto 1fr; }
+h3.sub { font-size: 16px; margin-top: 6px; }
+
+/* ---------- Checklist en tuiles ---------- */
+.tally { padding: 8px 0 0; }
 .tally-nums { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.tally-big { font-size: 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.tally-big strong { font-size: 34px; color: var(--text); font-weight: 800; }
+.tally-big { font-size: 20px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tally-big strong { font-size: 28px; color: var(--text); font-weight: 800; }
 .tally-txt { flex: 1; font-size: 16px; font-weight: 600; min-width: 140px; }
 .tally-txt em { font-style: normal; color: var(--red); }
 .tally.complete .tally-big strong, .tally.complete .tally-txt { color: var(--green); }
@@ -186,6 +272,7 @@ a.card:hover { text-decoration: none; border-color: #36424f; }
   padding: 12px 12px 14px; background: none; border: 0; cursor: pointer; color: inherit; border-radius: 14px;
 }
 .tile-top { display: flex; align-items: center; gap: 8px; width: 100%; padding-right: 44px; flex-wrap: wrap; }
+.tile.has-link .tile-top { padding-right: 88px; }
 .tile-state {
   flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
   border: 2.5px solid #56646f; font-size: 10px;
@@ -426,7 +513,7 @@ table.rep td:last-child { text-align: right; color: var(--muted); padding-left: 
   .sidebar a.active { color: var(--text); background: var(--card-2); border-left-color: var(--orange); }
   .sidebar .brand { color: var(--text); font-weight: 800; font-size: 20px; margin-bottom: 18px; border: 0; }
   main { max-width: 1280px; width: 100%; padding: 28px 32px 48px; }
-  .tally { margin: 0 -32px 18px; padding: 12px 32px 14px; }
+  .phase-sticky { margin: 0 -32px 18px; padding: 12px 32px 12px; }
   .tiles { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
   .tile { min-height: 128px; }
   .tile-label { font-size: 18px; }

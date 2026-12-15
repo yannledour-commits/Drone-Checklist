@@ -9,12 +9,16 @@ Un seul code pour **PC Windows, iPhone et iPad**. Mode sombre. Fonctionne **hors
 | Étape | Contenu |
 | --- | --- |
 | Configuration | Profil pilote (n° exploitant AlphaTango, attestation A1/A3, assurance RC, dossier des justificatifs dans Dropbox), drone, batteries et cycles, items de checklist personnels. |
-| 1. Préparation | Mission et plans à tourner, lieu et légalité (Géoportail, agglomération, ZICAD, SIA, coucher du soleil), papiers, météo saisie à la main avec alerte au-delà de 38 km/h, matériel. |
-| 2. Sur site | Commence par **« Quelle batterie est montée ? »** : avec la batterie Plus, le Mini 5 Pro perd la classe C0 et la checklist ajoute les conditions A3 (bloquantes). Environnement, drone et réglages, caméra. |
+| 1. Préparation (chez soi, la veille) | Cinq étapes : **Lieu** (recherche ou GPS, altitude du sol, relief à 500 m et limite de hauteur conseillée, lien Géoportail « Restrictions drones » centré sur le lieu, itinéraire), **Météo** (prévision heure par heure : vent, rafales, vent à 120 m, pluie, température, lever et coucher du soleil), **Papiers**, **Matériel**, **Mission** et plans à tourner. |
+| 2. Sur site | Quatre étapes : **Batterie** (« Quelle batterie est montée ? » : avec la batterie Plus, le Mini 5 Pro perd la classe C0 et la checklist ajoute les conditions A3, bloquantes), **Environnement** avec la météo mesurée maintenant, **Drone** et réglages, **Caméra**. |
 | 3. En vol | Gros chrono, alerte sonore et vibration après N minutes, événements en un geste (vent fort, personne, signal faible, retour auto, plan tourné, note), journal horodaté, plusieurs vols par sortie, écran maintenu allumé. |
-| 4. Clôture | Bilan (vols, temps, alertes, plans), checklist après vol, mise à jour automatique des cycles de batterie, compte rendu exportable en PDF, carnet de vol. |
+| 4. Clôture | Après vol (dont « tout le matériel est rentré »), puis bilan (vols, temps, alertes, plans), mise à jour des cycles de batterie, compte rendu exportable en PDF, carnet de vol. |
 
-Chaque phase se présente comme une page de **grosses tuiles à toucher** : grise = à faire, verte = fait (avec l'heure), hachurée = non applicable avec motif, liseré rouge = bloquant. Un compteur fixé en haut affiche en temps réel le nombre de points faits, restants et bloquants, et le bouton « Reste à faire » masque ce qui est déjà réglé. Sur téléphone, la barre d'onglets est masquée sur ces pages pour laisser toute la place aux tuiles.
+Chaque phase a sa couleur (bleu, orange, rouge, violet) et se découpe en **étapes courtes**, une page chacune, avec des onglets en haut qui montrent l'avancement (fait, en cours, bloquant). Chaque étape présente de **grosses tuiles à toucher** : grise = à faire, verte = fait (avec l'heure), hachurée = non applicable avec motif, liseré rouge = bloquant. Le compteur de la phase reste fixé en haut, et des boutons Précédent / Suivant en bas mènent d'une étape à l'autre. Si un point bloquant se trouve dans une autre étape, le bouton de fin de phase y conduit directement.
+
+**Liste de matériel adaptée** : on choisit voiture, vélo ou à pied (le choix est retenu). La liste ajoute alors ce qu'il faut : chargeur et câbles, prise allume-cigare 12 V, disque externe et ordinateur en voiture ; batterie externe, sac étanche, housse antichoc, eau et coupe-vent à vélo ; batterie externe, sac à dos, tapis de décollage, eau et coupe-vent à pied. Si la prévision annonce du froid (moins de 8 °C) ou de la pluie, elle ajoute batteries au chaud et gants, ou housse de pluie.
+
+**Données externes** (gratuites, sans compte) : Open-Meteo pour la recherche de lieu, l'altitude et la météo ; IGN (Géoplateforme) pour le nom de la commune à partir du GPS ; Géoportail pour la carte des restrictions. Sans réseau, tout se saisit à la main et les données déjà chargées restent disponibles hors ligne. Le relief vient d'un modèle satellite : à confirmer sur place.
 
 Règles transverses :
 
@@ -65,11 +69,12 @@ index.html              structure, navigation (barre du bas sur téléphone, men
 css/app.css             thème sombre, mise en page, impression PDF
 js/checklists.js        contenu des checklists par défaut (items, bloquants, conditions)
 js/rules.js             logique pure : conditions, progression, rappels, bilan (testée)
+js/geo.js               lieu, relief, météo : appels Open-Meteo et IGN, calculs testés
 js/store.js             stockage local, export et import de sauvegarde
 js/ui.js                icônes, dialogues, formats de date
 js/app.js               routeur et écrans
 sw.js                   cache hors ligne (changer VERSION à chaque mise à jour)
-tests/rules.test.mjs    tests unitaires
+tests/*.test.mjs        tests unitaires
 ```
 
 Pour modifier une checklist par défaut, éditer `js/checklists.js`. Chaque item a un identifiant stable : ne pas le changer, sinon les coches des sorties existantes sont perdues.
